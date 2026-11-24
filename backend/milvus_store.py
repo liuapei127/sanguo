@@ -96,9 +96,22 @@ class MilvusStore:
         self.collection_name = collection_name
         self.client = MilvusClient(uri=uri)
         self.embedder = BailianEmbedder()
+        self._loaded = False
+        self._ensure_loaded()
+
+    def _ensure_loaded(self) -> None:
+        if self._loaded:
+            return
+        if self.client.has_collection(self.collection_name):
+            try:
+                self.client.load_collection(self.collection_name)
+                self._loaded = True
+            except Exception:
+                pass
 
     def ensure_collection(self) -> None:
         if self.client.has_collection(self.collection_name):
+            self._ensure_loaded()
             return
 
         schema = self.client.create_schema(auto_id=False, enable_dynamic_field=False)
@@ -130,6 +143,7 @@ class MilvusStore:
             schema=schema,
             index_params=index_params,
         )
+        self._loaded = True
 
     def count(self) -> int:
         if not self.client.has_collection(self.collection_name):
@@ -202,29 +216,53 @@ class MilvusStore:
     ) -> list[dict[str, Any]]:
         if not self.client.has_collection(self.collection_name):
             return []
+        self._ensure_loaded()
 
         expr = ""
         if figure:
             safe_fig = figure.replace('"', '\\"')
             expr = f'ARRAY_CONTAINS(figures, "{safe_fig}")'
 
-        res = self.client.search(
-            collection_name=self.collection_name,
-            data=[query_vector],
-            limit=top_k,
-            filter=expr,
-            output_fields=[
-                "id",
-                "doc_id",
-                "doc_name",
-                "chapter_num",
-                "chapter_title",
-                "chunk_index",
-                "content",
-                "figures",
-            ],
-            search_params={"metric_type": "COSINE"},
-        )
+        try:
+            res = self.client.search(
+                collection_name=self.collection_name,
+                data=[query_vector],
+                limit=top_k,
+                filter=expr,
+                output_fields=[
+                    "id",
+                    "doc_id",
+                    "doc_name",
+                    "chapter_num",
+                    "chapter_title",
+                    "chunk_index",
+                    "content",
+                    "figures",
+                ],
+                search_params={"metric_type": "COSINE"},
+            )
+        except Exception:
+            # 兜底：若集合尚未加载则显式 load 后重试一次
+            self._loaded = False
+            self.client.load_collection(self.collection_name)
+            self._loaded = True
+            res = self.client.search(
+                collection_name=self.collection_name,
+                data=[query_vector],
+                limit=top_k,
+                filter=expr,
+                output_fields=[
+                    "id",
+                    "doc_id",
+                    "doc_name",
+                    "chapter_num",
+                    "chapter_title",
+                    "chunk_index",
+                    "content",
+                    "figures",
+                ],
+                search_params={"metric_type": "COSINE"},
+            )
         hits = res[0] if res else []
         out: list[dict[str, Any]] = []
         for h in hits:
