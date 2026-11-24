@@ -1,0 +1,17 @@
+version: 1
+
+scripts:
+  setup: |
+    if exist "%ORCA_ROOT_PATH%\.env" (
+      copy /Y "%ORCA_ROOT_PATH%\.env" "%ORCA_WORKTREE_PATH%\.env"
+    )
+    if exist "%ORCA_ROOT_PATH%\node_modules" (
+      if not exist "%ORCA_WORKTREE_PATH%\node_modules" (
+        mklink /J "%ORCA_WORKTREE_PATH%\node_modules" "%ORCA_ROOT_PATH%\node_modules"
+      )
+    )
+
+  archive: |
+    if exist "%ORCA_WORKTREE_PATH%\node_modules" (
+      rmdir "%ORCA_WORKTREE_PATH%\node_modules"
+    )
