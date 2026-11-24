@@ -15,7 +15,7 @@ const backendOnline = ref(false)
 const pipelineSteps = [
   { n: 1, title: '上传文档', desc: '接收 .txt / .md 原文文件', state: 'done' },
   { n: 2, title: '文本切分', desc: '按回目与段落滑窗切分并提取人物', state: 'done' },
-  { n: 3, title: '向量化入库', desc: '百炼 text-embedding-v3 写入 Milvus', state: 'done' },
+  { n: 3, title: '向量化入库', desc: '百炼 text-embedding-v4 写入 Milvus', state: 'done' },
   { n: 4, title: '混合检索', desc: 'Milvus 向量 + BM25 实时召回', state: 'running' }
 ]
 

@@ -19,6 +19,8 @@ from .config import (
     DASHSCOPE_API_KEY,
     DASHSCOPE_BASE_URL,
     DOCS_META_FILE,
+    EMBEDDING_DIM,
+    EMBEDDING_MODEL,
     LLM_MODEL,
     MILVUS_COLLECTION,
     TOP_K,
@@ -283,11 +285,16 @@ class RagService:
         )
         messages.append({"role": "user", "content": user_prompt})
 
+        extra_kwargs: dict[str, Any] = {}
+        if LLM_MODEL.startswith(("qwen3", "qwen4")):
+            extra_kwargs["extra_body"] = {"enable_thinking": False}
+
         stream = await self.llm.chat.completions.create(
             model=LLM_MODEL,
             messages=messages,
             temperature=0.3,
             stream=True,
+            **extra_kwargs,
         )
         async for chunk in stream:
             if not chunk.choices:
@@ -353,7 +360,7 @@ class RagService:
             },
             "config": [
                 {"label": "向量数据库", "value": f"Milvus ({MILVUS_COLLECTION})"},
-                {"label": "向量模型", "value": "百炼 text-embedding-v3 (1024维)"},
+                {"label": "向量模型", "value": f"百炼 {EMBEDDING_MODEL} ({EMBEDDING_DIM}维)"},
                 {"label": "生成模型", "value": f"百炼 {LLM_MODEL}"},
                 {"label": "切片策略", "value": f"{CHUNK_SIZE} 字 / 重叠 {CHUNK_OVERLAP} 字"},
                 {"label": "检索方式", "value": f"Milvus 向量 + BM25 混合 (Top {TOP_K})"},
@@ -591,6 +598,10 @@ class RagService:
             + f"\n\n【用户问题】\n{question}"
         )
 
+        extra_kwargs: dict[str, Any] = {}
+        if LLM_MODEL.startswith(("qwen3", "qwen4")):
+            extra_kwargs["extra_body"] = {"enable_thinking": False}
+
         resp = await self.llm.chat.completions.create(
             model=LLM_MODEL,
             messages=[
@@ -598,6 +609,7 @@ class RagService:
                 {"role": "user", "content": user_msg},
             ],
             temperature=0.25,
+            **extra_kwargs,
         )
         answer = (resp.choices[0].message.content or "").strip() if resp.choices else ""
         return {

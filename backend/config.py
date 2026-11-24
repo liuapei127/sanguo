@@ -11,8 +11,8 @@ DASHSCOPE_BASE_URL = os.getenv(
     "https://dashscope.aliyuncs.com/compatible-mode/v1",
 ).strip()
 
-LLM_MODEL = os.getenv("LLM_MODEL", "qwen-plus").strip()
-EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "text-embedding-v3").strip()
+LLM_MODEL = os.getenv("LLM_MODEL", "qwen3.7-plus").strip()
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "text-embedding-v4").strip()
 EMBEDDING_DIM = int(os.getenv("EMBEDDING_DIM", "1024"))
 
 MILVUS_URI = (

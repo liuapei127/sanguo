@@ -36,7 +36,7 @@ const selectedChunkId = ref('')
 const question = ref('')
 const embedLoading = ref(false)
 const embedError = ref('')
-const embedModel = ref('text-embedding-v3')
+const embedModel = ref('text-embedding-v4')
 const embedDim = ref(1024)
 const embedMap = ref({}) // id -> { vec12, head5, dim, sim }
 const questionVec12 = ref(Array(12).fill(0.15))
@@ -58,7 +58,7 @@ const answerStyle = ref('strict') // 'strict' | 'brief'
 const highlightedCite = ref('')
 const genLoading = ref(false)
 const genError = ref('')
-const genModel = ref('qwen-plus')
+const genModel = ref('qwen3.7-plus')
 const genAnswer = ref('')
 const lastGenSig = ref('')
 
@@ -235,7 +235,7 @@ async function runRealEmbed(force = false) {
     const data = await resp.json().catch(() => ({}))
     if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`)
 
-    embedModel.value = data.model || 'text-embedding-v3'
+    embedModel.value = data.model || 'text-embedding-v4'
     embedDim.value = data.dim || 1024
     questionVec12.value = Array.isArray(data.question_vec12) ? data.question_vec12 : Array(12).fill(0.15)
     questionHead5.value = Array.isArray(data.question_head5) ? data.question_head5 : []
@@ -349,7 +349,7 @@ async function runRealGenerate(force = false) {
     const data = await resp.json().catch(() => ({}))
     if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`)
 
-    genModel.value = data.model || 'qwen-plus'
+    genModel.value = data.model || 'qwen3.7-plus'
     genAnswer.value = data.answer || ''
     lastGenSig.value = sig
   } catch (err) {
