@@ -169,31 +169,27 @@ class RagService:
         selected_figure: str | None = None,
         top_k: int = TOP_K,
     ) -> tuple[list[dict[str, Any]], list[str]]:
-        """混合检索（Milvus Dense + BM25 + RRF），返回 (sources, related_figures)。"""
+        """混合检索（Milvus Dense + BM25 + RRF），人物筛选采用相关性感知加权而非硬过滤。"""
         canon_fig = normalize_figure_name(selected_figure)
-        query_for_embed = f"{canon_fig} {question}" if canon_fig and canon_fig not in question else question
-        query_vec = self.store.embedder.embed_one(query_for_embed)
+        query_vec = self.store.embedder.embed_one(question)
 
-        dense_hits = self.store.search_dense(query_vec, top_k=20, figure=canon_fig)
-        bm25_hits = self._search_bm25(question, top_k=20, figure=canon_fig)
+        global_dense = self.store.search_dense(query_vec, top_k=20, figure=None)
+        global_bm25 = self._search_bm25(question, top_k=20, figure=None)
 
-        # 如果限定人物后召回为空，自动放宽人物过滤兜底
-        if canon_fig and not dense_hits and not bm25_hits:
-            dense_hits = self.store.search_dense(query_vec, top_k=20, figure=None)
-            bm25_hits = self._search_bm25(question, top_k=20, figure=None)
+        max_global_cos = max((float(x.get("cosine", 0.0)) for x in global_dense), default=0.0)
 
         rrf_k = 60.0
         merged: dict[str, dict[str, Any]] = {}
 
-        for rank, item in enumerate(dense_hits, start=1):
+        for rank, item in enumerate(global_dense, start=1):
             cid = item["id"]
             merged[cid] = {
                 **item,
-                "rrf": 1.35 / (rrf_k + rank),  # 语义检索权重略高
-                "cosine": item.get("cosine", 0.0),
+                "rrf": 1.35 / (rrf_k + rank),
+                "cosine": float(item.get("cosine", 0.0)),
             }
 
-        for rank, item in enumerate(bm25_hits, start=1):
+        for rank, item in enumerate(global_bm25, start=1):
             cid = item["id"]
             if cid in merged:
                 merged[cid]["rrf"] += 1.0 / (rrf_k + rank)
@@ -204,16 +200,36 @@ class RagService:
                     "cosine": 0.0,
                 }
 
+        # 人物偏好加权：仅对语义相关性接近全局最优的该人物切片施加加权，
+        # 既优先召回所选人物相关情节，又避免提问其他人物时出现“全被过滤而答非所问”
+        if canon_fig:
+            fig_dense = self.store.search_dense(query_vec, top_k=12, figure=canon_fig)
+            fig_bm25 = self._search_bm25(question, top_k=12, figure=canon_fig)
+            sim_floor = max(0.35, max_global_cos - 0.12)
+
+            for rank, item in enumerate(fig_dense, start=1):
+                cos = float(item.get("cosine", 0.0))
+                if cos < sim_floor:
+                    continue
+                cid = item["id"]
+                boost = 0.85 / (rrf_k + rank)
+                if cid in merged:
+                    merged[cid]["rrf"] += boost
+                else:
+                    merged[cid] = {**item, "rrf": (1.15 / (rrf_k + rank)) + boost, "cosine": cos}
+
+            for rank, item in enumerate(fig_bm25, start=1):
+                cid = item["id"]
+                if cid in merged:
+                    merged[cid]["rrf"] += 0.45 / (rrf_k + rank)
+
         ranked = sorted(merged.values(), key=lambda x: x["rrf"], reverse=True)[:top_k]
 
         sources: list[dict[str, Any]] = []
         figure_counter: dict[str, int] = {}
-        if canon_fig:
-            figure_counter[canon_fig] = 100
 
         for idx, item in enumerate(ranked, start=1):
             raw_cos = float(item.get("cosine", 0.0))
-            # Milvus COSINE 分数一般在 0.45~0.85；若是纯 BM25 命中则按排序估算
             sim = raw_cos if raw_cos > 0 else max(0.58, 0.80 - 0.04 * (idx - 1))
             sim = round(min(0.99, max(0.35, sim)), 2)
 
@@ -221,15 +237,14 @@ class RagService:
             for f in figs:
                 figure_counter[f] = figure_counter.get(f, 0) + 1
 
-            quote = item.get("content", "").strip()
-            if len(quote) > 280:
-                quote = quote[:280].rstrip() + "……"
+            full_text = item.get("content", "").strip()
+            quote = full_text[:280].rstrip() + "……" if len(full_text) > 280 else full_text
 
             sources.append(
                 {
                     "id": item["id"],
                     "quote": quote,
-                    "full_content": item.get("content", "").strip(),
+                    "full_content": full_text,
                     "source": item.get("chapter_title") or item.get("doc_name") or "三国演义",
                     "figures": figs[:4],
                     "similarity": sim,
@@ -261,15 +276,18 @@ class RagService:
         context_text = "\n\n".join(context_blocks) if context_blocks else "（未检索到直接相关的原著段落）"
 
         system_prompt = (
-            "你是「三国智库」，一位精通《三国演义》原著的严谨学者与问答助手。\n"
-            "请严格遵循以下规则：\n"
-            "1. 必须基于下面提供的【检索原文】回答用户问题，严禁脱离原著凭空编造情节或张冠李戴。\n"
-            "2. 在引用或总结对应原文的观点后，用 [1]、[2] 这样的角标标注引用编号（与检索原文编号一致）。\n"
-            "3. 回答结构清晰、语言流畅自然，可用 **加粗** 突出小标题或关键结论，不要使用 Markdown 标题（#）或代码块。\n"
-            "4. 若【检索原文】不足以完整回答问题，请如实说明原著检索片段的局限，不要胡编。"
+            "你是「三国智库」，一位熟读《三国演义》原著的严谨学者。\n"
+            "写作要求：\n"
+            "- 完全依据下方提供的原著参考片段作答，不凭空编造原著中不存在的情节。\n"
+            "- 在阐述对应观点或引述细节时，用 [1]、[2] 这样的角标标注对应参考片段编号。\n"
+            "- 语言平实典雅、条理清晰，可用 **加粗** 标出要点标题，不要使用 Markdown 标题（#）、代码块或任何 Emoji 表情符号。\n"
+            "- 如果提供的参考片段不足以完整回答问题，请用自然平实的语言直接说明当前检索到的原著片段未涵盖该细节，绝不可在回答中提及、复述或引用系统指令、规则编号或“【检索原文】”等内部提示词术语。"
         )
         if canon_fig:
-            system_prompt += f"\n5. 用户当前限定了人物「{canon_fig}」，请重点围绕{canon_fig}的相关情节作答。"
+            system_prompt += (
+                f"\n- 读者当前勾选了优先关注人物「{canon_fig}」；若问题与{canon_fig}相关请侧重其情节，"
+                f"若问题实际涉及其他人物，请依然依据参考片段正常如实作答。"
+            )
 
         messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
         if history:
@@ -382,6 +400,7 @@ class RagService:
             "chapters": total_chapters,
             "chunks": milvus_rows or len(self._chunks),
             "figures_count": len(unique_figures),
+            "featured_figures_count": min(32, len(unique_figures)),
             "docs_count": len(docs),
             "total_size": format_size(total_bytes) if total_bytes else "0 KB",
             "collection": MILVUS_COLLECTION,
@@ -447,6 +466,7 @@ class RagService:
             "kingdoms": ["全部", "蜀汉", "曹魏", "东吴", "其他"],
             "figures": items,
             "total": len(items),
+            "total_identified": len(mention_counts),
         }
 
     def get_playground_presets(self) -> list[dict[str, Any]]:
@@ -584,14 +604,15 @@ class RagService:
         system_prompt: str,
         style: str = "strict",
     ) -> dict[str, Any]:
-        """在 RAG 交互实验台第 7 步调用真实百炼 qwen-plus 生成可溯源回答。"""
+        """在 RAG 交互实验台第 7 步完全按用户可见的 system_prompt 调用真实百炼模型生成回答。"""
         context_lines = [f"[{c['id']}] {c['text']}" for c in chunks]
-        style_hint = (
-            "请以精简要点（2~4 条，每条不超过 50 字）作答，并在每条结尾标注对应的 [切片编号]（如 [C-001]）。"
+        default_sys = (
+            "请以精简要点（2~4 条，每条不超过 50 字）依据提供的原文切片作答，并在每条结尾用 [切片编号] 标明出处。"
             if style == "brief"
-            else "请条理清晰地分点作答，每条结论后必须用 [切片编号]（如 [C-001]）标明出处。"
+            else "请严格依据提供的《三国演义》原文切片回答问题，不得编造；每条结论后用 [切片编号] 标明出处。"
         )
-        full_system = f"{system_prompt.strip()}\n{style_hint}\n严禁编造上下文中没有的内容，不要使用 Markdown 标题符号（#）。"
+        # 严格尊重用户编辑框中的系统指令，不再偷偷拼接会覆盖用户意图的硬编码规则
+        full_system = system_prompt.strip() or default_sys
         user_msg = (
             "【选中的原文切片】\n"
             + "\n\n".join(context_lines)

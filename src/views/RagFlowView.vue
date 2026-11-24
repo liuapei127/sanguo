@@ -15,6 +15,11 @@ const steps = [
   { n: 7, title: '百炼生成', tip: 'Qwen 实时溯源回答' }
 ]
 
+const PROMPT_PRESETS = {
+  strict: '请严格依据提供的《三国演义》原文切片回答问题，不得编造；每条结论后用 [切片编号]（如 [C-001]）标明出处。',
+  brief: '请严格依据提供的《三国演义》原文切片，用 2~4 条精简要点（每条不超过 50 字）作答，每条结尾用 [切片编号]（如 [C-001]）标明出处。'
+}
+
 const current = computed(() => steps[step.value - 1])
 
 // ===== Step 1: 从后端真实《三国演义》语料加载预设 =====
@@ -53,7 +58,7 @@ const excludedIds = ref(new Set())
 const customOrder = ref([])
 
 // ===== Step 7: 百炼 Qwen 真实生成状态 =====
-const systemPrompt = ref('请严格依据提供的《三国演义》原文切片回答问题，不得编造；每条结论后用 [切片编号] 标明出处。')
+const systemPrompt = ref(PROMPT_PRESETS.strict)
 const answerStyle = ref('strict') // 'strict' | 'brief'
 const highlightedCite = ref('')
 const genLoading = ref(false)
@@ -299,6 +304,46 @@ const totalContextChars = computed(() =>
   finalContextChunks.value.reduce((sum, c) => sum + c.size, 0)
 )
 
+// ===== 步骤前置校验（防止空语料/0召回/0上下文一路推进到生成）=====
+const stepBlockReason = computed(() => {
+  if (rawText.value.trim().length < 20) {
+    return '请先在第 1 步输入至少 20 字的原文语料，再继续后续步骤。'
+  }
+  if (step.value >= 2 && chunksWithVec.value.length === 0) {
+    return '当前没有任何有效切片，请先在第 1~2 步准备原文并切分。'
+  }
+  if (step.value === 4 && !question.value.trim()) {
+    return '请先输入一个具体问题，再进入相似度检索。'
+  }
+  if (step.value === 5 && !embedLoading.value && retrievedChunks.value.length === 0) {
+    return '当前相似度阈值下未命中任何切片，请先调低阈值后再进入下一步。'
+  }
+  if (step.value === 6 && finalContextChunks.value.length === 0) {
+    return '请至少勾选保留 1 条上下文切片，才能进入第 7 步生成回答。'
+  }
+  return ''
+})
+
+function isStepReachable(targetStep) {
+  if (targetStep <= 1) return true
+  if (rawText.value.trim().length < 20) return false
+  if (targetStep >= 3 && chunksWithVec.value.length === 0) return false
+  if (targetStep >= 5 && !question.value.trim()) return false
+  if (targetStep >= 6 && step.value >= 5 && !embedLoading.value && retrievedChunks.value.length === 0) {
+    return false
+  }
+  if (targetStep >= 7 && step.value >= 6 && finalContextChunks.value.length === 0) {
+    return false
+  }
+  return true
+}
+
+const canGoNext = computed(() => {
+  if (step.value >= steps.length) return false
+  if (stepBlockReason.value) return false
+  return isStepReachable(step.value + 1)
+})
+
 function toggleInclude(id) {
   const next = new Set(excludedIds.value)
   if (next.has(id)) next.delete(id)
@@ -316,11 +361,19 @@ function moveOrder(index, delta) {
   lastGenSig.value = ''
 }
 
+function applyStylePreset(style) {
+  answerStyle.value = style
+  systemPrompt.value = PROMPT_PRESETS[style] || PROMPT_PRESETS.strict
+  lastGenSig.value = ''
+  if (step.value === 7) {
+    runRealGenerate(true)
+  }
+}
+
 function currentGenSig() {
   return JSON.stringify({
     q: question.value.trim(),
     s: systemPrompt.value.trim(),
-    st: answerStyle.value,
     c: finalContextChunks.value.map((x) => x.id)
   })
 }
@@ -359,7 +412,6 @@ async function runRealGenerate(force = false) {
   }
 }
 
-// 切到步骤 3/4/5/6 时自动确保真实向量已计算；切到步骤 7 时自动调用真实 Qwen 生成
 watch(step, async (n) => {
   if (n >= 3 && n <= 6) {
     await runRealEmbed(false)
@@ -369,7 +421,6 @@ watch(step, async (n) => {
   }
 })
 
-// 问题变化时，如果在步骤 4/5，防抖触发真实向量计算
 let qTimer = null
 watch(question, () => {
   lastEmbedSig.value = ''
@@ -380,28 +431,51 @@ watch(question, () => {
   }
 })
 
-// 把真实回答按行拆分并解析 [C-001] 供点击高亮
-const parsedAnswerLines = computed(() => {
+// 与智能问答页保持一致的安全 Markdown 渲染 + 内联可点击 [C-001] 切片高亮
+function renderAnswerHtml(raw) {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^\w*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>')
+    .replace(/\[(C-\d{3})\]/g, (_, cid) => {
+      return `<button type="button" class="answer-cite" data-cite="${cid}" title="点击定位左侧原文切片 ${cid}">[${cid}]</button>`
+    })
+}
+
+const renderedAnswerLines = computed(() => {
   if (!genAnswer.value) return []
   return genAnswer.value
     .split(/\n+/)
     .map((l) => l.trim())
     .filter(Boolean)
-    .map((line, idx) => {
-      const cites = Array.from(new Set(line.match(/C-\d{3}/g) || []))
-      return { idx, text: line, cites }
-    })
+    .map((line, idx) => ({
+      idx,
+      html: renderAnswerHtml(line)
+    }))
 })
+
+function onAnswerInteraction(e, mode) {
+  const btn = e.target?.closest?.('[data-cite]')
+  if (!btn) return
+  const cid = btn.getAttribute('data-cite')
+  if (!cid) return
+  if (mode === 'enter') highlightedCite.value = cid
+  else if (mode === 'leave') highlightedCite.value = ''
+  else if (mode === 'click') highlightedCite.value = highlightedCite.value === cid ? '' : cid
+}
 
 const activePreset = computed(
   () => corpusPresets.value.find((p) => p.id === activePresetId.value) || corpusPresets.value[0] || { suggestions: [], text: '' }
 )
 
 function go(n) {
+  if (!isStepReachable(n)) return
   step.value = n
 }
 function next() {
-  if (step.value < steps.length) step.value++
+  if (canGoNext.value) step.value++
 }
 function prev() {
   if (step.value > 1) step.value--
@@ -414,6 +488,7 @@ function resetAll() {
   topK.value = 3
   threshold.value = 0.35
   answerStyle.value = 'strict'
+  systemPrompt.value = PROMPT_PRESETS.strict
   genAnswer.value = ''
   lastEmbedSig.value = ''
   lastGenSig.value = ''
@@ -455,6 +530,7 @@ function barColor(sim) {
         <button
           v-for="s in steps"
           :key="s.n"
+          :disabled="!isStepReachable(s.n)"
           :class="['flow-step', { active: step === s.n, done: step > s.n }]"
           @click="go(s.n)"
         >
@@ -468,13 +544,13 @@ function barColor(sim) {
       <div class="flow-intro">
         <div class="flow-intro-badge">第 {{ step }} 步 / 共 7 步</div>
         <h2>{{ current.title }}</h2>
-        <p v-if="step === 1">从后端已索引的《三国演义》原著中选取真实回目段落，或直接编辑/粘贴任意文本作为实验语料。</p>
+        <p v-if="step === 1">从后端已索引的《三国演义》原著中选取真实回目段落，或直接编辑/粘贴任意文本作为实验语料（至少 20 字）。</p>
         <p v-if="step === 2">拖动滑块实时改变切片大小与重叠字数，淡金色高亮即为与上一片的重叠部分；你也可以手动合并或删除任意切片。</p>
-        <p v-if="step === 3">调用阿里云百炼 {{ embedModel }} 为当前 {{ chunksWithVec.length }} 个切片实时生成真实 {{ embedDim }} 维向量（色块展示 12 段能量分布，下方附前 5 维真实浮点值）。</p>
+        <p v-if="step === 3">调用阿里云百炼 {{ embedModel }} 为当前 {{ chunksWithVec.length }} 个切片实时生成真实 {{ embedDim }} 维向量（色块展示 12 段能量分布，下方附前 3 维真实浮点值）。</p>
         <p v-if="step === 4">自由修改问题或点选推荐问题，调用同一个百炼 Embedding 模型将其编码为 {{ embedDim }} 维向量。</p>
         <p v-if="step === 5">基于真实 {{ embedDim }} 维向量的余弦相似度排序，调节阈值与 Top-K 观察召回变化。</p>
         <p v-if="step === 6">在真实召回结果中调整上下文优先级（上移/下移），或手动勾选/剔除不想送进大模型的片段。</p>
-        <p v-if="step === 7">左侧为实时拼接的完整 Prompt，右侧由百炼 {{ genModel }} 真实生成带切片编号的溯源回答；点击切片编号可定位左侧原文。</p>
+        <p v-if="step === 7">左侧为严格一致发送给模型的完整 Prompt（含可自由编辑的 System 指令），右侧由百炼 {{ genModel }} 实时生成回答；点击引用标签可定位左侧对应切片。</p>
       </div>
 
       <!-- ===== 步骤内容 ===== -->
@@ -506,7 +582,7 @@ function barColor(sim) {
               v-model="rawText"
               class="raw-editor"
               rows="11"
-              placeholder="在这里输入或粘贴《三国演义》原文段落…"
+              placeholder="在这里输入或粘贴《三国演义》原文段落（至少 20 字）…"
             ></textarea>
           </div>
         </div>
@@ -773,7 +849,7 @@ function barColor(sim) {
               最终上下文
               <span>{{ finalContextChunks.length }} 条 · 约 {{ totalContextChars }} 字</span>
             </div>
-            <div v-if="!finalContextChunks.length" class="empty-tip">请至少保留 1 条上下文切片。</div>
+            <div v-if="!finalContextChunks.length" class="empty-tip">请至少勾选保留 1 条上下文切片，才能进入第 7 步生成回答。</div>
             <div v-for="(c, idx) in finalContextChunks" :key="c.id" class="rerank-item kept">
               <span>#{{ idx + 1 }} {{ c.id }}</span>
               <span class="rerank-text">{{ c.text.slice(0, 28) }}…</span>
@@ -786,16 +862,17 @@ function barColor(sim) {
         <div v-if="step === 7" class="stage-grid stage-7">
           <div class="stage-card">
             <div class="stage-card-head">
-              <span class="stage-card-title">实时组装的 Prompt</span>
+              <span class="stage-card-title">实时组装的 Prompt（所见即所发）</span>
               <div class="seg-btns mini">
-                <button :class="{ active: answerStyle === 'strict' }" @click="answerStyle = 'strict'; runRealGenerate(true)">详细溯源</button>
-                <button :class="{ active: answerStyle === 'brief' }" @click="answerStyle = 'brief'; runRealGenerate(true)">精简摘要</button>
+                <button :class="{ active: answerStyle === 'strict' }" @click="applyStylePreset('strict')">详细溯源预设</button>
+                <button :class="{ active: answerStyle === 'brief' }" @click="applyStylePreset('brief')">精简摘要预设</button>
               </div>
             </div>
             <div class="prompt-box">
               <div class="prompt-part">
-                <span class="prompt-tag">系统指令（可编辑）</span>
-                <textarea v-model="systemPrompt" class="prompt-editor" rows="2"></textarea>
+                <span class="prompt-tag">系统指令（可自由编辑，将原样作为 System Message 发送）</span>
+                <textarea v-model="systemPrompt" class="prompt-editor" rows="3"></textarea>
+                <div class="prompt-live-mirror">{{ systemPrompt.trim() || '（空系统指令）' }}</div>
               </div>
               <div class="prompt-part">
                 <span class="prompt-tag">选中的原文上下文（{{ finalContextChunks.length }} 条）</span>
@@ -818,39 +895,38 @@ function barColor(sim) {
           <div class="stage-card answer-card">
             <div class="stage-card-head">
               <span class="stage-card-title">百炼 {{ genModel }} 真实生成输出</span>
-              <button class="text-link" :disabled="genLoading" @click="runRealGenerate(true)">
+              <button class="text-link" :disabled="genLoading || !finalContextChunks.length" @click="runRealGenerate(true)">
                 {{ genLoading ? '生成中…' : '重新生成' }}
               </button>
             </div>
             <div v-if="!finalContextChunks.length" class="empty-tip">
-              上下文为空，模型拒绝凭空编造。请返回第 5 或第 6 步保留至少一条原文切片。
+              上下文为空，模型拒绝凭空编造。请返回第 5 或第 6 步勾选保留至少一条原文切片。
             </div>
             <div v-else-if="genLoading" class="empty-tip">
-              正在调用阿里云百炼 {{ genModel }} 依据选中切片生成回答…
+              正在调用阿里云百炼 {{ genModel }} 依据左侧完整 Prompt 生成回答…
             </div>
             <div v-else-if="genError" class="empty-tip">{{ genError }}</div>
-            <div v-else class="answer-list">
-              <p v-for="line in parsedAnswerLines" :key="line.idx">
-                {{ line.text }}
-                <button
-                  v-for="cid in line.cites"
-                  :key="cid"
-                  class="answer-cite"
-                  @mouseenter="highlightedCite = cid"
-                  @mouseleave="highlightedCite = ''"
-                  @click="highlightedCite = highlightedCite === cid ? '' : cid"
-                >
-                  定位 {{ cid }}
-                </button>
-              </p>
+            <div
+              v-else
+              class="answer-list"
+              @mouseover="onAnswerInteraction($event, 'enter')"
+              @mouseout="onAnswerInteraction($event, 'leave')"
+              @click="onAnswerInteraction($event, 'click')"
+            >
+              <p v-for="line in renderedAnswerLines" :key="line.idx" v-html="line.html"></p>
             </div>
             <div class="answer-foot">
               <span class="answer-ok">✓ 百炼 {{ genModel }} 实时生成</span>
-              悬停或点击引用标签，可在左侧 Prompt 中高亮对应的原文切片。
+              悬停或点击回答中的 [C-001] 引用标签，可在左侧 Prompt 中高亮对应的原文切片。
             </div>
             <button class="btn-primary mini" @click="$emit('go', 'chat', { question })">带着此问题去全书问答页</button>
           </div>
         </div>
+      </div>
+
+      <!-- 步骤拦截提示 -->
+      <div v-if="stepBlockReason" class="step-guard-tip">
+        {{ stepBlockReason }}
       </div>
 
       <!-- 控制条 -->
@@ -860,11 +936,12 @@ function barColor(sim) {
           <button
             v-for="s in steps"
             :key="s.n"
+            :disabled="!isStepReachable(s.n)"
             :class="{ active: step === s.n }"
             @click="go(s.n)"
           ></button>
         </div>
-        <button class="ctrl-btn ctrl-next" :disabled="step === steps.length" @click="next">
+        <button class="ctrl-btn ctrl-next" :disabled="!canGoNext" @click="next">
           下一步 →
         </button>
       </div>

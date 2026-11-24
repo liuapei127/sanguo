@@ -20,7 +20,7 @@ defineEmits(['navigate'])
         <button @click="$emit('navigate', 'figures')">人物图谱</button>
       </div>
       <div class="footer-note">
-        <span>前端原型 · 所有数据与回答均为模拟</span>
+        <span>Milvus + 阿里云百炼真实 RAG 驱动</span>
         <span>语料来源：《三国演义》</span>
       </div>
     </div>

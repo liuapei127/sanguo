@@ -19,7 +19,7 @@ onMounted(async () => {
     stats.value = [
       { value: String(s.chapters || 0), unit: '回', label: '已索引回目' },
       { value: Number(s.chunks || 0).toLocaleString(), unit: '片', label: 'Milvus 切片' },
-      { value: String(s.figures_count || 0), unit: '位', label: '识别核心人物' },
+      { value: String(s.figures_count || 0), unit: '位', label: '全书识别人物' },
       { value: sizeParts[0] || '0', unit: sizeParts[1] || '', label: '语料体积' }
     ]
   } catch {

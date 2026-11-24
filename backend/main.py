@@ -198,13 +198,21 @@ async def chat_stream(req: ChatRequest) -> StreamingResponse:
                 {
                     "id": s["id"],
                     "quote": s["quote"],
+                    "full_content": s.get("full_content") or s["quote"],
                     "source": s["source"],
                     "figures": s["figures"],
                     "similarity": s["similarity"],
                 }
                 for s in sources
             ]
-            yield _sse("sources", {"sources": client_sources, "figures": figures})
+            yield _sse(
+                "sources",
+                {
+                    "sources": client_sources,
+                    "figures": figures,
+                    "active_figure": req.figure if req.figure and req.figure != "全部" else None,
+                },
+            )
 
             history_dicts = [m.model_dump() for m in req.history]
             async for piece in rag_service.stream_answer(

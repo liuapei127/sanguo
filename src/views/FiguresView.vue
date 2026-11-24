@@ -4,6 +4,7 @@ import { ref, computed, onMounted } from 'vue'
 defineEmits(['go'])
 const kingdoms = ref(['全部', '蜀汉', '曹魏', '东吴', '其他'])
 const figures = ref([])
+const totalIdentified = ref(0)
 const activeKingdom = ref('全部')
 const loading = ref(true)
 const errorMsg = ref('')
@@ -25,6 +26,7 @@ async function loadFigures() {
       kingdoms.value = data.kingdoms
     }
     figures.value = Array.isArray(data.figures) ? data.figures : []
+    totalIdentified.value = Number(data.total_identified || figures.value.length)
   } catch (err) {
     errorMsg.value = `无法加载真实人物统计：${err.message}`
   } finally {
@@ -42,7 +44,9 @@ onMounted(loadFigures)
         <div>
           <div class="eyebrow">CHARACTERS</div>
           <h1>人物图谱</h1>
-          <p>基于已索引的《三国演义》全书切片实时统计，按出场频次排序，展示首回出处与高频共现人物。</p>
+          <p>
+            基于已索引的《三国演义》全书切片实时统计（全书共识别 {{ totalIdentified || '—' }} 位人物，此处收录出场频次最高的前 {{ figures.length || 32 }} 位核心人物）。
+          </p>
         </div>
         <button class="btn-primary" @click="$emit('go', 'chat')">带着人物去提问</button>
       </div>
@@ -57,7 +61,9 @@ onMounted(loadFigures)
         >
           {{ k }}
         </button>
-        <span class="filter-count">共 {{ filtered.length }} 位人物</span>
+        <span class="filter-count">
+          当前展示 {{ filtered.length }} 位（高频图谱 Top {{ figures.length }} / 全书共识别 {{ totalIdentified }} 位）
+        </span>
       </div>
 
       <div v-if="loading" class="empty-tip">正在从已索引语料实时统计人物分布…</div>
@@ -93,7 +99,7 @@ onMounted(loadFigures)
 
       <div class="tip-bar">
         <span class="tip-mark">说明</span>
-        以上出场次数、涉及回目、共现关系与摘录均直接统计自 Milvus 已索引的真实《三国演义》语料。点击任意人物即可限定该人物进入真实 RAG 问答。
+        以上出场次数、涉及回目、共现关系与摘录均直接统计自 Milvus 已索引的真实《三国演义》语料。点击任意人物即可优先围绕该人物进入真实 RAG 问答。
       </div>
     </div>
   </div>

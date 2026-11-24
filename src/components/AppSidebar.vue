@@ -7,7 +7,7 @@ defineProps({
     default: () => ({ docsCount: 1, chunks: 0, totalSize: '—' })
   }
 })
-defineEmits(['new', 'select'])
+defineEmits(['new', 'select', 'delete'])
 </script>
 
 <template>
@@ -29,6 +29,15 @@ defineEmits(['new', 'select'])
           <svg viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.5 9 9 0 0 1-4-.9L3 21l1.9-4.5A8.5 8.5 0 1 1 21 11.5z" /></svg>
           <span class="conv-title">{{ c.title }}</span>
           <span class="conv-time">{{ c.time }}</span>
+          <button
+            type="button"
+            class="conv-del"
+            title="删除对话"
+            aria-label="删除对话"
+            @click.stop="$emit('delete', c.id)"
+          >
+            ×
+          </button>
         </li>
       </ul>
     </div>
