@@ -1,0 +1,28 @@
+<script setup>
+defineEmits(['navigate'])
+</script>
+
+<template>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <span class="footer-seal">三</span>
+        <div>
+          <strong>三国智库</strong>
+          <p>让每一次提问，都能回到原著本身。</p>
+        </div>
+      </div>
+      <div class="footer-links">
+        <button @click="$emit('navigate', 'home')">首页</button>
+        <button @click="$emit('navigate', 'chat')">智能问答</button>
+        <button @click="$emit('navigate', 'rag')">RAG 流程</button>
+        <button @click="$emit('navigate', 'library')">知识库</button>
+        <button @click="$emit('navigate', 'figures')">人物图谱</button>
+      </div>
+      <div class="footer-note">
+        <span>前端原型 · 所有数据与回答均为模拟</span>
+        <span>语料来源：《三国演义》</span>
+      </div>
+    </div>
+  </footer>
+</template>

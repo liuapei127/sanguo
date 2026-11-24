@@ -4,3 +4,6 @@ dist/
 .env.local
 .workbuddy/
 .idea/
+__pycache__/
+*.pyc
+backend/data/

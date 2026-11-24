@@ -1,0 +1,16 @@
+[Unit]
+Description=Sanguo RAG FastAPI Backend
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/sanguo
+EnvironmentFile=/opt/sanguo/.env
+ExecStart=/opt/sanguo/.venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000 --workers 1
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
