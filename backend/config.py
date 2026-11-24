@@ -35,7 +35,9 @@ UPLOAD_DIR = DATA_DIR / "uploads"
 DOCS_META_FILE = DATA_DIR / "documents.json"
 CHUNKS_CACHE_FILE = DATA_DIR / "chunks_cache.json"
 CONVERSATIONS_FILE = DATA_DIR / "conversations.json"
+CONVERSATIONS_DIR = DATA_DIR / "conversations"
 DEFAULT_CORPUS_FILE = ROOT_DIR / "三国演义.txt"
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+CONVERSATIONS_DIR.mkdir(parents=True, exist_ok=True)

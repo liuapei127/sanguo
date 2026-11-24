@@ -15,7 +15,7 @@ from .config import (
     CHUNK_OVERLAP,
     CHUNK_SIZE,
     CHUNKS_CACHE_FILE,
-    CONVERSATIONS_FILE,
+    CONVERSATIONS_DIR,
     DASHSCOPE_API_KEY,
     DASHSCOPE_BASE_URL,
     DOCS_META_FILE,
@@ -619,35 +619,48 @@ class RagService:
 
 
 class ConversationStore:
-    """持久化问答页的真实历史会话到 backend/data/conversations.json。"""
+    """按浏览器 client_id 隔离持久化真实历史会话到 backend/data/conversations/<client_id>.json。"""
+
+    _CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 
     def __init__(self) -> None:
-        self.file = CONVERSATIONS_FILE
+        self.base_dir = CONVERSATIONS_DIR
+        self.base_dir.mkdir(parents=True, exist_ok=True)
 
-    def load_all(self) -> list[dict[str, Any]]:
-        if not self.file.exists():
+    def _file_for(self, client_id: str | None) -> Path | None:
+        cid = (client_id or "").strip()
+        if not self._CLIENT_ID_RE.fullmatch(cid):
+            return None
+        return self.base_dir / f"{cid}.json"
+
+    def load_all(self, client_id: str | None) -> list[dict[str, Any]]:
+        target = self._file_for(client_id)
+        if not target or not target.exists():
             return []
         try:
-            data = json.loads(self.file.read_text(encoding="utf-8"))
+            data = json.loads(target.read_text(encoding="utf-8"))
             return data if isinstance(data, list) else []
         except Exception:
             return []
 
-    def save_all(self, convs: list[dict[str, Any]]) -> None:
-        self.file.write_text(
+    def save_all(self, client_id: str | None, convs: list[dict[str, Any]]) -> None:
+        target = self._file_for(client_id)
+        if not target:
+            return
+        target.write_text(
             json.dumps(convs, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
 
-    def upsert(self, conv: dict[str, Any]) -> dict[str, Any]:
-        convs = self.load_all()
+    def upsert(self, client_id: str | None, conv: dict[str, Any]) -> dict[str, Any]:
+        convs = self.load_all(client_id)
         convs = [c for c in convs if c.get("id") != conv["id"]]
         conv["updated_at"] = datetime.now().strftime("%m-%d %H:%M")
         convs.insert(0, conv)
-        self.save_all(convs[:50])
+        self.save_all(client_id, convs[:50])
         return conv
 
-    def delete(self, conv_id: str) -> None:
-        convs = [c for c in self.load_all() if c.get("id") != conv_id]
-        self.save_all(convs)
+    def delete(self, client_id: str | None, conv_id: str) -> None:
+        convs = [c for c in self.load_all(client_id) if c.get("id") != conv_id]
+        self.save_all(client_id, convs)
 

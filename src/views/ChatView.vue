@@ -32,6 +32,23 @@ const kbInfo = ref({
 const controllers = new Map()
 let lastHandledSeq = 0
 
+function getClientId() {
+  const KEY = 'sanguo_client_id'
+  try {
+    let cid = localStorage.getItem(KEY)
+    if (!cid || !/^[A-Za-z0-9_-]{8,64}$/.test(cid)) {
+      cid =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : 'u_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10)
+      localStorage.setItem(KEY, cid)
+    }
+    return cid
+  } catch {
+    return 'u_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10)
+  }
+}
+
 const currentMessages = computed(() => messagesMap.value[activeConvId.value] || [])
 const currentSources = computed(() => sourcesMap.value[activeConvId.value] || [])
 const currentFigures = computed(() => figuresMap.value[activeConvId.value] || [])
@@ -60,7 +77,10 @@ async function persistConversation(id) {
   try {
     await fetch(`/api/conversations/${encodeURIComponent(id)}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Client-Id': getClientId()
+      },
       body: JSON.stringify({
         id,
         title: conv.title,
@@ -78,7 +98,9 @@ async function persistConversation(id) {
 async function loadInitialData() {
   try {
     const [convResp, statsResp] = await Promise.all([
-      fetch('/api/conversations'),
+      fetch('/api/conversations', {
+        headers: { 'X-Client-Id': getClientId() }
+      }),
       fetch('/api/stats')
     ])
 

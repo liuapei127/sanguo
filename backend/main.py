@@ -2,7 +2,7 @@ import json
 import time
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -125,21 +125,30 @@ async def upload_document(file: UploadFile = File(...)) -> dict[str, Any]:
 
 
 @app.get("/api/conversations")
-def list_conversations() -> dict[str, Any]:
-    return {"conversations": conv_store.load_all()}
+def list_conversations(x_client_id: str | None = Header(default=None, alias="X-Client-Id")) -> dict[str, Any]:
+    return {"conversations": conv_store.load_all(x_client_id)}
 
 
 @app.put("/api/conversations/{conv_id}")
-def save_conversation(conv_id: str, payload: ConversationPayload) -> dict[str, Any]:
+def save_conversation(
+    conv_id: str,
+    payload: ConversationPayload,
+    x_client_id: str | None = Header(default=None, alias="X-Client-Id"),
+) -> dict[str, Any]:
+    if not conv_store._file_for(x_client_id):
+        raise HTTPException(status_code=400, detail="缺少或无效的 X-Client-Id")
     data = payload.model_dump()
     data["id"] = conv_id
-    saved = conv_store.upsert(data)
+    saved = conv_store.upsert(x_client_id, data)
     return {"conversation": saved}
 
 
 @app.delete("/api/conversations/{conv_id}")
-def delete_conversation(conv_id: str) -> dict[str, Any]:
-    conv_store.delete(conv_id)
+def delete_conversation(
+    conv_id: str,
+    x_client_id: str | None = Header(default=None, alias="X-Client-Id"),
+) -> dict[str, Any]:
+    conv_store.delete(x_client_id, conv_id)
     return {"ok": True}
 
 
