@@ -15,7 +15,15 @@ LLM_MODEL = os.getenv("LLM_MODEL", "qwen-plus").strip()
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "text-embedding-v3").strip()
 EMBEDDING_DIM = int(os.getenv("EMBEDDING_DIM", "1024"))
 
-MILVUS_URI = os.getenv("MILVUS_URI", "http://127.0.0.1:19530").strip()
+MILVUS_URI = (
+    os.getenv("SANGUO_MILVUS_URI")
+    or os.getenv("MILVUS_URI")
+    or "http://127.0.0.1:19530"
+).strip()
+# pymilvus 在 import 时会校验环境变量 MILVUS_URI 的 http(s):// 格式，
+# 若使用 Milvus Lite 本地 .db 路径需清理环境变量以免 import 阶段报错
+if not MILVUS_URI.startswith(("http://", "https://")) and "MILVUS_URI" in os.environ:
+    os.environ.pop("MILVUS_URI", None)
 MILVUS_COLLECTION = os.getenv("MILVUS_COLLECTION", "sanguo_rag_chunks").strip()
 
 CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "500"))
