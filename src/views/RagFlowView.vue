@@ -16,8 +16,8 @@ const steps = [
 ]
 
 const PROMPT_PRESETS = {
-  strict: '请严格依据提供的《三国演义》原文切片回答问题，不得编造；每条结论后用 [切片编号]（如 [C-001]）标明出处。',
-  brief: '请严格依据提供的《三国演义》原文切片，用 2~4 条精简要点（每条不超过 50 字）作答，每条结尾用 [切片编号]（如 [C-001]）标明出处。'
+  strict: '请严格依据提供的原著原文切片回答问题，不得编造；每条结论后用 [切片编号]（如 [C-001]）标明出处。',
+  brief: '请严格依据提供的原著原文切片，用 2~4 条精简要点（每条不超过 50 字）作答，每条结尾用 [切片编号]（如 [C-001]）标明出处。'
 }
 
 const current = computed(() => steps[step.value - 1])
@@ -41,7 +41,7 @@ const selectedChunkId = ref('')
 const question = ref('')
 const embedLoading = ref(false)
 const embedError = ref('')
-const embedModel = ref('text-embedding-v4')
+const embedModel = ref('text-embedding-v3')
 const embedDim = ref(1024)
 const embedMap = ref({}) // id -> { vec12, head5, dim, sim }
 const questionVec12 = ref(Array(12).fill(0.15))
@@ -240,7 +240,7 @@ async function runRealEmbed(force = false) {
     const data = await resp.json().catch(() => ({}))
     if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`)
 
-    embedModel.value = data.model || 'text-embedding-v4'
+    embedModel.value = data.model || 'text-embedding-v3'
     embedDim.value = data.dim || 1024
     questionVec12.value = Array.isArray(data.question_vec12) ? data.question_vec12 : Array(12).fill(0.15)
     questionHead5.value = Array.isArray(data.question_head5) ? data.question_head5 : []
@@ -508,7 +508,7 @@ function barColor(sim) {
         <div>
           <div class="eyebrow">REAL RAG PLAYGROUND</div>
           <h1>RAG 实时实验台</h1>
-          <p>语料取自真实《三国演义》知识库，向量化调用百炼 {{ embedModel }}（{{ embedDim }} 维），回答由百炼 {{ genModel }} 实时生成。</p>
+          <p>语料取自真实《三国演义》《红楼梦》知识库，向量化调用百炼 {{ embedModel }}（{{ embedDim }} 维），回答由百炼 {{ genModel }} 实时生成。</p>
         </div>
         <div class="flow-actions">
           <button class="btn-ghost" @click="resetAll">重置全部参数</button>
@@ -544,7 +544,7 @@ function barColor(sim) {
       <div class="flow-intro">
         <div class="flow-intro-badge">第 {{ step }} 步 / 共 7 步</div>
         <h2>{{ current.title }}</h2>
-        <p v-if="step === 1">从后端已索引的《三国演义》原著中选取真实回目段落，或直接编辑/粘贴任意文本作为实验语料（至少 20 字）。</p>
+        <p v-if="step === 1">从后端已索引的《三国演义》《红楼梦》原著中选取真实回目段落，或直接编辑/粘贴任意文本作为实验语料（至少 20 字）。</p>
         <p v-if="step === 2">拖动滑块实时改变切片大小与重叠字数，淡金色高亮即为与上一片的重叠部分；你也可以手动合并或删除任意切片。</p>
         <p v-if="step === 3">调用阿里云百炼 {{ embedModel }} 为当前 {{ chunksWithVec.length }} 个切片实时生成真实 {{ embedDim }} 维向量（色块展示 12 段能量分布，下方附前 3 维真实浮点值）。</p>
         <p v-if="step === 4">自由修改问题或点选推荐问题，调用同一个百炼 Embedding 模型将其编码为 {{ embedDim }} 维向量。</p>
@@ -567,11 +567,14 @@ function barColor(sim) {
                 :class="['preset-btn', { active: activePresetId === p.id }]"
                 @click="selectPreset(p)"
               >
-                <strong>{{ p.name }}</strong>
+                <div class="preset-btn-head">
+                  <strong>{{ p.name }}</strong>
+                  <span v-if="p.book" class="preset-book-tag">{{ p.book }}</span>
+                </div>
                 <small>{{ p.chapter }} · {{ p.text.length }} 字</small>
               </button>
             </div>
-            <div class="stage-note">提示：这些段落直接读取自后端已索引的《三国演义.txt》，你也可以直接在右侧编辑或粘贴任意文本。</div>
+            <div class="stage-note">提示：这些段落直接读取自后端已索引的原著语料库，你也可以直接在右侧编辑或粘贴任意文本。</div>
           </div>
           <div class="stage-card">
             <div class="stage-card-head">
@@ -582,7 +585,7 @@ function barColor(sim) {
               v-model="rawText"
               class="raw-editor"
               rows="11"
-              placeholder="在这里输入或粘贴《三国演义》原文段落（至少 20 字）…"
+              placeholder="在这里输入或粘贴原著原文段落（至少 20 字）…"
             ></textarea>
           </div>
         </div>
@@ -919,7 +922,7 @@ function barColor(sim) {
               <span class="answer-ok">✓ 百炼 {{ genModel }} 实时生成</span>
               悬停或点击回答中的 [C-001] 引用标签，可在左侧 Prompt 中高亮对应的原文切片。
             </div>
-            <button class="btn-primary mini" @click="$emit('go', 'chat', { question })">带着此问题去全书问答页</button>
+            <button class="btn-primary mini" @click="$emit('go', 'chat', { question, book: activePreset.book || '全部' })">带着此问题去全书问答页</button>
           </div>
         </div>
       </div>

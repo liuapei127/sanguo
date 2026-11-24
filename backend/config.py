@@ -12,7 +12,7 @@ DASHSCOPE_BASE_URL = os.getenv(
 ).strip()
 
 LLM_MODEL = os.getenv("LLM_MODEL", "qwen3.7-plus").strip()
-EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "text-embedding-v4").strip()
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "text-embedding-v3").strip()
 EMBEDDING_DIM = int(os.getenv("EMBEDDING_DIM", "1024"))
 
 MILVUS_URI = (
@@ -37,6 +37,11 @@ CHUNKS_CACHE_FILE = DATA_DIR / "chunks_cache.json"
 CONVERSATIONS_FILE = DATA_DIR / "conversations.json"
 CONVERSATIONS_DIR = DATA_DIR / "conversations"
 DEFAULT_CORPUS_FILE = ROOT_DIR / "三国演义.txt"
+HONGLOU_CORPUS_FILE = ROOT_DIR / "红楼梦.txt"
+DEFAULT_CORPORA: list[tuple[str, Path]] = [
+    ("d1", DEFAULT_CORPUS_FILE),
+    ("d2", HONGLOU_CORPUS_FILE),
+]
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)

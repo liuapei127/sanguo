@@ -6,22 +6,39 @@ const props = defineProps({
   draft: { type: String, default: '' },
   thinking: { type: Boolean, default: false },
   busy: { type: Boolean, default: false },
+  selectedBook: { type: String, default: '全部' },
   selectedFigure: { type: String, default: '全部' },
   suggestions: { type: Array, default: () => [] },
   activeSources: { type: Array, default: () => [] }
 })
-const emit = defineEmits(['update:draft', 'update:selectedFigure', 'send', 'pick', 'focus-cite'])
+const emit = defineEmits(['update:draft', 'update:selectedBook', 'update:selectedFigure', 'send', 'pick', 'focus-cite'])
 
 const scrollEl = ref(null)
 const busyNotice = ref('')
 let noticeTimer = null
 
-const baseFigures = ['全部', '诸葛亮', '曹操', '关羽']
-const figureOptions = computed(() =>
-  baseFigures.includes(props.selectedFigure)
-    ? baseFigures
-    : [...baseFigures, props.selectedFigure]
-)
+const bookOptions = ['全部', '三国演义', '红楼梦']
+const bookFigurePresets = {
+  全部: ['全部', '诸葛亮', '曹操', '贾宝玉', '林黛玉', '王熙凤'],
+  三国演义: ['全部', '诸葛亮', '曹操', '关羽', '刘备'],
+  红楼梦: ['全部', '贾宝玉', '林黛玉', '薛宝钗', '王熙凤']
+}
+const figureOptions = computed(() => {
+  const base = bookFigurePresets[props.selectedBook] || bookFigurePresets['全部']
+  return base.includes(props.selectedFigure)
+    ? base
+    : [...base, props.selectedFigure]
+})
+
+function selectBook(book) {
+  emit('update:selectedBook', book)
+  if (props.selectedFigure !== '全部') {
+    const targetList = bookFigurePresets[book] || bookFigurePresets['全部']
+    if (!targetList.includes(props.selectedFigure)) {
+      emit('update:selectedFigure', '全部')
+    }
+  }
+}
 
 const showWelcome = computed(() => props.messages.length === 0 && !props.thinking)
 
@@ -121,9 +138,9 @@ function onBodyClick(e, msgIndex) {
   <main class="chat">
     <div ref="scrollEl" class="chat-scroll">
       <div v-if="showWelcome" class="welcome">
-        <div class="welcome-seal">义</div>
-        <h2>试试问我关于三国的任何问题</h2>
-        <p>我会从《三国演义》原著中检索相关段落，再组织成答案，并附上可点击核对的原文出处。</p>
+        <div class="welcome-seal">典</div>
+        <h2>试试问我关于三国或红楼的任何问题</h2>
+        <p>我会从《三国演义》《红楼梦》原著中检索相关段落，再组织成答案，并附上可点击核对的原文出处。</p>
         <div class="suggest-grid">
           <button
             v-for="(s, i) in suggestions"
@@ -138,9 +155,9 @@ function onBodyClick(e, msgIndex) {
 
       <div v-else class="messages">
         <div v-for="(m, i) in messages" :key="i" :class="['msg', m.role]">
-          <div class="avatar">{{ m.role === 'user' ? '我' : '三' }}</div>
+          <div class="avatar">{{ m.role === 'user' ? '我' : '典' }}</div>
           <div class="bubble">
-            <div class="msg-meta">{{ m.role === 'user' ? '你' : '三国智库' }}</div>
+            <div class="msg-meta">{{ m.role === 'user' ? '你' : '名著智库' }}</div>
             <div
               class="msg-body"
               v-html="render(m.text, m)"
@@ -156,13 +173,13 @@ function onBodyClick(e, msgIndex) {
                 :title="src.quote"
                 @click="emit('focus-cite', { msgIndex: i, citeIndex: sIdx })"
               >
-                [{{ sIdx + 1 }}] {{ src.source.split('·')[0].trim() }}
+                [{{ sIdx + 1 }}] {{ src.book ? src.book + ' · ' : '' }}{{ src.source.split('·')[0].trim() }}
               </button>
             </div>
           </div>
         </div>
         <div v-if="thinking" class="msg assistant">
-          <div class="avatar">三</div>
+          <div class="avatar">典</div>
           <div class="bubble typing">
             <span></span><span></span><span></span>
             正在检索原著…
@@ -173,6 +190,16 @@ function onBodyClick(e, msgIndex) {
 
     <div class="composer">
       <div class="composer-tools">
+        <span class="tool-label">典籍</span>
+        <button
+          v-for="b in bookOptions"
+          :key="b"
+          :class="['chip', { active: selectedBook === b }]"
+          @click="selectBook(b)"
+        >
+          {{ b === '全部' ? '全部典籍' : b }}
+        </button>
+        <span class="composer-tools-sep"></span>
         <span class="tool-label">优先人物</span>
         <button
           v-for="fig in figureOptions"
@@ -191,7 +218,7 @@ function onBodyClick(e, msgIndex) {
         <textarea
           :value="draft"
           rows="2"
-          :placeholder="busy ? '正在生成回答，请稍候…' : '例如：诸葛亮为什么要北伐？'"
+          :placeholder="busy ? '正在生成回答，请稍候…' : '例如：诸葛亮为什么要北伐？或：林黛玉为什么葬花？'"
           @input="emit('update:draft', $event.target.value)"
           @keydown="onKeydown"
         ></textarea>

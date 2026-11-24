@@ -10,9 +10,9 @@ const props = defineProps({
 
 const suggestedQuestions = [
   '诸葛亮为什么要六出祁山？',
+  '林黛玉为什么要在芒种节葬花？',
   '赤壁之战曹操为何败走华容道？',
-  '关羽和张飞的性格有何不同？',
-  '诸葛亮草船借箭是怎么成功的？'
+  '贾雨村为什么看了护官符就乱判葫芦案？'
 ]
 
 const activeConvId = ref('')
@@ -22,12 +22,14 @@ const sourcesMap = ref({})
 const figuresMap = ref({})
 const thinkingMap = ref({})
 const streamingMap = ref({})
+const selectedBook = ref('全部')
 const selectedFigure = ref('全部')
 const draft = ref('')
 const highlightedSourceIndex = ref(-1)
 const highlightSeq = ref(0)
 const kbInfo = ref({
-  docsCount: 1,
+  docsCount: 2,
+  docNames: ['三国演义', '红楼梦'],
   chunks: 0,
   totalSize: '加载中…'
 })
@@ -174,6 +176,7 @@ async function loadInitialData() {
       const s = await statsResp.json()
       kbInfo.value = {
         docsCount: s.docs_count || 1,
+        docNames: Array.isArray(s.doc_names) ? s.doc_names : [],
         chunks: s.chunks || 0,
         totalSize: s.total_size || '—'
       }
@@ -247,6 +250,7 @@ async function ask(text) {
   setThinking(id, true)
   setStreaming(id, true)
 
+  const bookSnapshot = selectedBook.value
   const figureSnapshot = selectedFigure.value
   const controller = new AbortController()
   controllers.set(id, controller)
@@ -274,6 +278,7 @@ async function ask(text) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         question: q,
+        book: bookSnapshot,
         figure: figureSnapshot,
         history: historySnapshot
       }),
@@ -367,11 +372,14 @@ watch(
     if (!payload || payload.seq === lastHandledSeq) return
     lastHandledSeq = payload.seq
     if (payload.figure) {
+      selectedBook.value = payload.book || '全部'
       selectedFigure.value = payload.figure
       startNew()
-      draft.value = `介绍一下${payload.figure}在《三国演义》中的关键情节`
+      const bookScope = payload.book ? `《${payload.book}》` : '原著'
+      draft.value = `介绍一下${payload.figure}在${bookScope}中的关键情节`
     }
     if (payload.question) {
+      selectedBook.value = payload.book || '全部'
       selectedFigure.value = '全部'
       startNew()
       ask(payload.question)
@@ -402,10 +410,12 @@ onUnmounted(() => {
         :draft="draft"
         :thinking="isCurrentThinking"
         :busy="isCurrentBusy"
+        :selected-book="selectedBook"
         :selected-figure="selectedFigure"
         :suggestions="suggestedQuestions"
         :active-sources="currentSources"
         @update:draft="draft = $event"
+        @update:selected-book="selectedBook = $event"
         @update:selected-figure="selectedFigure = $event"
         @send="ask"
         @pick="draft = $event"
@@ -414,6 +424,7 @@ onUnmounted(() => {
       <SourcePanel
         :sources="currentSources"
         :figures="currentFigures"
+        :active-book="selectedBook"
         :active-figure="selectedFigure"
         :highlighted-index="highlightedSourceIndex"
         :highlight-seq="highlightSeq"

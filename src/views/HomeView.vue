@@ -35,13 +35,13 @@ const features = [
   },
   {
     mark: '人',
-    title: '按人物提问',
-    desc: '锁定诸葛亮、曹操、关羽等人物，底层按人物元数据过滤并结合字号别名召回。'
+    title: '按典籍与人物提问',
+    desc: '支持限定《三国演义》或《红楼梦》，锁定诸葛亮、林黛玉等人物，结合字号别名精准召回。'
   },
   {
     mark: '回',
     title: '定位到回目',
-    desc: '答案自动标注出自哪一回，方便你翻原著对照，适合边读边问。'
+    desc: '答案自动标注出自哪部典籍哪一回，方便你翻原著对照，适合边读边问。'
   },
   {
     mark: '流',
@@ -52,13 +52,13 @@ const features = [
 
 const hotQuestions = [
   '诸葛亮为什么要六出祁山？',
+  '林黛玉为什么要在芒种节葬花？',
   '赤壁之战曹操为何败走华容道？',
-  '关羽和张飞的性格有何不同？',
-  '诸葛亮草船借箭是怎么成功的？'
+  '贾雨村为什么看了护官符就乱判葫芦案？'
 ]
 
 const steps = [
-  { n: '01', title: '切分入库', desc: '将《三国演义》按回目与段落切分，通过百炼向量模型写入 Milvus。' },
+  { n: '01', title: '切分入库', desc: '将《三国演义》《红楼梦》按回目与段落切分，通过百炼向量模型写入 Milvus。' },
   { n: '02', title: '混合检索', desc: '用大白话提问，系统并行执行 Milvus 向量检索与 BM25 关键词召回。' },
   { n: '03', title: '溯源生成', desc: '百炼 Qwen 严格依据召回原文流式作答，右侧同步展示原文出处。' }
 ]
@@ -70,10 +70,10 @@ const steps = [
     <section class="hero">
       <div class="hero-inner">
         <div class="hero-copy">
-          <div class="hero-tag"><span></span> 专为《三国演义》打造的问答助手</div>
-          <h1>问三国，<em>有据可依</em></h1>
+          <div class="hero-tag"><span></span> 专为《三国演义》《红楼梦》打造的问答助手</div>
+          <h1>问典籍，<em>有据可依</em></h1>
           <p class="hero-sub">
-            不用翻遍一百二十回，直接问你想知道的。<br />
+            不用翻遍二百四十回，直接问你想知道的。<br />
             每个答案都从原著中检索而来，附原文、标出处，读完就能去核对。
           </p>
           <div class="hero-actions">
@@ -89,8 +89,8 @@ const steps = [
         <div class="hero-visual">
           <div class="visual-paper">
             <div class="visual-head">
-              <span class="visual-seal">三</span>
-              <div><strong>三国智库</strong><small>基于《三国演义》的智能问答</small></div>
+              <span class="visual-seal">典</span>
+              <div><strong>名著智库</strong><small>《三国演义》·《红楼梦》智能问答</small></div>
             </div>
             <div class="visual-q">问：诸葛亮为什么要北伐？</div>
             <div class="visual-line"></div>
@@ -125,8 +125,8 @@ const steps = [
     <section class="section">
       <div class="section-head">
         <div>
-          <div class="eyebrow">WHY 三国智库</div>
-          <h2>不只是会聊天，更懂三国</h2>
+          <div class="eyebrow">WHY 名著智库</div>
+          <h2>不只是会聊天，更懂原著</h2>
         </div>
         <p>围绕「读原著」这件事设计的四个细节，让答案既好用又可验证。</p>
       </div>

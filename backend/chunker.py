@@ -3,7 +3,7 @@ from dataclasses import dataclass, asdict
 from typing import Iterable
 
 from .config import CHUNK_SIZE, CHUNK_OVERLAP
-from .figures import extract_figures
+from .figures import extract_figures, infer_book_from_doc
 
 CHAPTER_RE = re.compile(
     r"^\s*第([一二三四五六七八九十百零〇两\d]+)回[\s　]+(.+?)\s*$"
@@ -29,6 +29,9 @@ def cn_to_int(s: str) -> int:
     s = s.strip()
     if s.isdigit():
         return int(s)
+    # 处理“一零零”“一一六”“一二零”等按位书写的中文数字
+    if "百" not in s and "十" not in s and len(s) >= 2 and all(c in CN_NUM_MAP for c in s):
+        return int("".join(str(CN_NUM_MAP[c]) for c in s))
     total = 0
     if "百" in s:
         left, s = s.split("百", 1)
@@ -156,14 +159,15 @@ def parse_and_chunk_text(
             current_title = f"第{cn_num}回 · {heading}"
             chapter_count += 1
         else:
-            # 跳过开头纯书名行（如“《三国演义》罗贯中”）
-            if chapter_count == 0 and len(stripped) < 25 and "三国演义" in stripped:
+            # 跳过开头纯书名行（如“《三国演义》罗贯中”“《红楼梦》曹雪芹”）
+            if chapter_count == 0 and len(stripped) < 25 and ("三国演义" in stripped or "红楼梦" in stripped):
                 continue
             current_paras.append(stripped)
 
     if current_paras:
         sections.append((current_num, current_title, current_paras))
 
+    book = infer_book_from_doc(doc_name, doc_id)
     all_chunks: list[TextChunk] = []
     global_idx = 0
     for ch_num, ch_title, paras in sections:
@@ -173,7 +177,7 @@ def parse_and_chunk_text(
                 continue
             global_idx += 1
             cid = f"{doc_id}_{global_idx:05d}"
-            figs = extract_figures(piece)
+            figs = extract_figures(piece, book=book)
             all_chunks.append(
                 TextChunk(
                     id=cid,

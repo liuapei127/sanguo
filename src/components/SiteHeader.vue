@@ -23,10 +23,10 @@ function navigate(id) {
   <header class="site-header">
     <div class="header-inner">
       <button class="brand" @click="navigate('home')">
-        <span class="brand-seal">三</span>
+        <span class="brand-seal">典</span>
         <span class="brand-copy">
-          <strong>三国智库</strong>
-          <small>基于《三国演义》的智能问答</small>
+          <strong>名著智库</strong>
+          <small>《三国演义》·《红楼梦》智能问答</small>
         </span>
       </button>
 

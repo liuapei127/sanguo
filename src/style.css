@@ -315,16 +315,24 @@ svg { display: block; }
   display: grid; place-items: center; font-family: var(--serif); font-size: 23px;
   background: var(--cinnabar-soft); color: var(--cinnabar);
 }
-.figure-seal.king-曹魏 { background: var(--blue-soft); color: var(--blue); }
-.figure-seal.king-东吴 { background: var(--green-soft); color: var(--green); }
+.figure-seal.king-曹魏,
+.figure-seal.king-金陵亲友 { background: var(--blue-soft); color: var(--blue); }
+.figure-seal.king-东吴,
+.figure-seal.king-宁国府 { background: var(--green-soft); color: var(--green); }
 .figure-seal.king-其他 { background: var(--gold-soft); color: var(--gold); }
+.figure-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
+.figure-card-top .figure-seal { margin-bottom: 0; }
+.figure-book-badge { font-size: 10px; padding: 2px 7px; border-radius: 10px; background: var(--paper-2); color: var(--ink-3); border: 1px solid var(--line); }
+.filter-bar--books { margin-bottom: 10px; }
 .figure-title { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
 .figure-title h3 { font-family: var(--serif); font-size: 19px; margin: 0; }
 .figure-title span { font-size: 10.5px; color: var(--ink-3); }
 .figure-meta { display: flex; align-items: center; gap: 7px; margin-bottom: 12px; }
 .kingdom-tag { font-size: 10px; padding: 2px 7px; border-radius: 4px; background: var(--cinnabar-soft); color: var(--cinnabar); }
-.kingdom-tag.king-曹魏 { background: var(--blue-soft); color: var(--blue); }
-.kingdom-tag.king-东吴 { background: var(--green-soft); color: var(--green); }
+.kingdom-tag.king-曹魏,
+.kingdom-tag.king-金陵亲友 { background: var(--blue-soft); color: var(--blue); }
+.kingdom-tag.king-东吴,
+.kingdom-tag.king-宁国府 { background: var(--green-soft); color: var(--green); }
 .kingdom-tag.king-其他 { background: var(--gold-soft); color: var(--gold); }
 .figure-role { font-size: 10.5px; color: var(--ink-3); }
 .figure-desc { font-size: 12px; color: var(--ink-2); line-height: 1.75; margin: 0 0 14px; min-height: 64px; }
@@ -397,6 +405,9 @@ svg { display: block; }
 
 .composer { flex: 0 0 auto; margin: 0 32px 20px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; box-shadow: var(--shadow); }
 .composer-tools { display: flex; align-items: center; gap: 7px; margin-bottom: 9px; flex-wrap: wrap; }
+.composer-tools-sep { width: 1px; height: 14px; background: var(--line); margin: 0 2px; }
+.src-card-left { display: flex; align-items: center; gap: 6px; }
+.src-book { font-size: 10px; padding: 1px 6px; border-radius: 4px; background: var(--paper-2); color: var(--ink-2); border: 1px solid var(--line); }
 .tool-label { font-size: 11px; color: var(--ink-3); margin-right: 2px; }
 .chip { font-size: 11px; padding: 4px 10px; border-radius: 20px; border: 1px solid var(--line); color: var(--ink-2); background: var(--card-2); }
 .chip:hover { border-color: var(--cinnabar); }
@@ -649,6 +660,8 @@ svg { display: block; }
 }
 .preset-btn:hover { border-color: #e6bbb4; }
 .preset-btn.active { border-color: var(--cinnabar); background: var(--cinnabar-soft); }
+.preset-btn-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.preset-book-tag { font-size: 10px; padding: 1px 6px; border-radius: 4px; background: var(--paper-2); color: var(--ink-2); border: 1px solid var(--line); flex: 0 0 auto; }
 .preset-btn strong { font-size: 13px; color: var(--ink); }
 .preset-btn.active strong { color: var(--cinnabar-dark); }
 .preset-btn small { font-size: 11px; color: var(--ink-3); }

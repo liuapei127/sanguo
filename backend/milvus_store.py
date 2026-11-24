@@ -38,12 +38,18 @@ class BailianEmbedder:
         )
         return resp.data[0].embedding
 
-    def _embed_batch_with_retry(self, texts: list[str], retries: int = 3) -> list[list[float]]:
+    def _embed_batch_with_retry(
+        self,
+        texts: list[str],
+        retries: int = 3,
+        model: str | None = None,
+    ) -> list[list[float]]:
+        use_model = model or self.model
         last_err: Exception | None = None
         for attempt in range(retries):
             try:
                 resp = self.client.embeddings.create(
-                    model=self.model,
+                    model=use_model,
                     input=texts,
                     dimensions=self.dim,
                 )
@@ -51,6 +57,8 @@ class BailianEmbedder:
                 return [item.embedding for item in ordered]
             except Exception as e:
                 last_err = e
+                if "Free quota exhausted" in str(e) or "400" in str(e):
+                    break
                 time.sleep(1.5 * (attempt + 1))
         raise RuntimeError(f"百炼 Embedding 调用失败: {last_err}")
 
@@ -60,8 +68,9 @@ class BailianEmbedder:
         batch_size: int = 10,
         max_workers: int = 6,
         on_progress=None,
+        model: str | None = None,
     ) -> list[list[float]]:
-        """并发分批调用百炼 text-embedding-v3（单批最多 10 条）。"""
+        """并发分批调用百炼 Embedding（单批最多 10 条）。"""
         batches = [
             (i, texts[i : i + batch_size])
             for i in range(0, len(texts), batch_size)
@@ -71,7 +80,7 @@ class BailianEmbedder:
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
             future_map = {
-                pool.submit(self._embed_batch_with_retry, batch): start
+                pool.submit(self._embed_batch_with_retry, batch, 3, model): start
                 for start, batch in batches
             }
             for fut in concurrent.futures.as_completed(future_map):
@@ -86,6 +95,21 @@ class BailianEmbedder:
         for start, _ in batches:
             ordered_vecs.extend(results[start])
         return ordered_vecs
+
+    def embed_texts_with_fallback(
+        self,
+        texts: list[str],
+        fallback_model: str = "text-embedding-v3",
+    ) -> tuple[list[list[float]], str]:
+        """主向量模型额度不足时自动降级到备选同维模型（适用于实验台成批向量化）。"""
+        if not texts:
+            return [], self.model
+        try:
+            return self.embed_texts(texts, model=self.model), self.model
+        except Exception as e:
+            if fallback_model and fallback_model != self.model and "quota" in str(e).lower():
+                return self.embed_texts(texts, model=fallback_model), fallback_model
+            raise
 
 
 class MilvusStore:
@@ -213,15 +237,20 @@ class MilvusStore:
         query_vector: list[float],
         top_k: int = 20,
         figure: str | None = None,
+        doc_name: str | None = None,
     ) -> list[dict[str, Any]]:
         if not self.client.has_collection(self.collection_name):
             return []
         self._ensure_loaded()
 
-        expr = ""
+        conditions: list[str] = []
+        if doc_name:
+            safe_doc = doc_name.replace('"', '\\"')
+            conditions.append(f'doc_name == "{safe_doc}"')
         if figure:
             safe_fig = figure.replace('"', '\\"')
-            expr = f'ARRAY_CONTAINS(figures, "{safe_fig}")'
+            conditions.append(f'ARRAY_CONTAINS(figures, "{safe_fig}")')
+        expr = " and ".join(conditions)
 
         try:
             res = self.client.search(

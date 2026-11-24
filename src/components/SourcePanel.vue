@@ -4,6 +4,7 @@ import { ref, watch, nextTick } from 'vue'
 const props = defineProps({
   sources: { type: Array, default: () => [] },
   figures: { type: Array, default: () => [] },
+  activeBook: { type: String, default: '全部' },
   activeFigure: { type: String, default: '' },
   highlightedIndex: { type: Number, default: -1 },
   highlightSeq: { type: Number, default: 0 }
@@ -57,8 +58,13 @@ watch(
       <span class="src-count">{{ sources.length }}</span>
     </div>
 
-    <div v-if="activeFigure && activeFigure !== '全部'" class="src-filter-banner">
-      优先检索人物：<strong>{{ activeFigure }}</strong>（同时保留全局高相关兜底）
+    <div v-if="(activeBook && activeBook !== '全部') || (activeFigure && activeFigure !== '全部')" class="src-filter-banner">
+      <template v-if="activeBook && activeBook !== '全部'">
+        限定典籍：<strong>《{{ activeBook }}》</strong>
+      </template>
+      <template v-if="activeFigure && activeFigure !== '全部'">
+        {{ activeBook && activeBook !== '全部' ? ' · ' : '' }}优先人物：<strong>{{ activeFigure }}</strong>
+      </template>
     </div>
 
     <div v-if="!sources.length" class="src-empty">
@@ -80,7 +86,10 @@ watch(
         @click="toggleExpand(s.id)"
       >
         <div class="src-card-top">
-          <span class="src-index">[{{ i + 1 }}]</span>
+          <div class="src-card-left">
+            <span class="src-index">[{{ i + 1 }}]</span>
+            <span v-if="s.book" class="src-book">{{ s.book }}</span>
+          </div>
           <span class="src-sim">相似度 {{ Math.round(s.similarity * 100) }}%</span>
         </div>
         <p class="src-quote">{{ displayText(s) }}</p>

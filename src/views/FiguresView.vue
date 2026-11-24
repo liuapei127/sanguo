@@ -2,7 +2,9 @@
 import { ref, computed, onMounted } from 'vue'
 
 defineEmits(['go'])
-const kingdoms = ref(['全部', '蜀汉', '曹魏', '东吴', '其他'])
+const books = ref(['全部', '三国演义', '红楼梦'])
+const activeBook = ref('全部')
+const kingdoms = ref(['全部', '蜀汉', '曹魏', '东吴', '荣国府', '金陵亲友', '宁国府', '其他'])
 const figures = ref([])
 const totalIdentified = ref(0)
 const activeKingdom = ref('全部')
@@ -15,13 +17,17 @@ const filtered = computed(() =>
     : figures.value.filter((f) => f.kingdom === activeKingdom.value)
 )
 
-async function loadFigures() {
+async function loadFigures(book = activeBook.value) {
   loading.value = true
   errorMsg.value = ''
   try {
-    const resp = await fetch('/api/figures')
+    const query = book && book !== '全部' ? `?book=${encodeURIComponent(book)}` : ''
+    const resp = await fetch(`/api/figures${query}`)
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
     const data = await resp.json()
+    if (Array.isArray(data.books) && data.books.length) {
+      books.value = data.books
+    }
     if (Array.isArray(data.kingdoms) && data.kingdoms.length) {
       kingdoms.value = data.kingdoms
     }
@@ -34,7 +40,14 @@ async function loadFigures() {
   }
 }
 
-onMounted(loadFigures)
+function selectBook(book) {
+  if (activeBook.value === book) return
+  activeBook.value = book
+  activeKingdom.value = '全部'
+  loadFigures(book)
+}
+
+onMounted(() => loadFigures('全部'))
 </script>
 
 <template>
@@ -45,13 +58,25 @@ onMounted(loadFigures)
           <div class="eyebrow">CHARACTERS</div>
           <h1>人物图谱</h1>
           <p>
-            基于已索引的《三国演义》全书切片实时统计（全书共识别 {{ totalIdentified || '—' }} 位人物，此处收录出场频次最高的前 {{ figures.length || 32 }} 位核心人物）。
+            基于已索引的《三国演义》《红楼梦》全书切片实时统计（当前范围共识别 {{ totalIdentified || '—' }} 位人物，此处展示高频核心人物 {{ figures.length }} 位）。
           </p>
         </div>
         <button class="btn-primary" @click="$emit('go', 'chat')">带着人物去提问</button>
       </div>
 
-      <!-- 筛选 -->
+      <!-- 典籍切换 -->
+      <div class="filter-bar filter-bar--books">
+        <button
+          v-for="b in books"
+          :key="b"
+          :class="['filter-chip', { active: activeBook === b }]"
+          @click="selectBook(b)"
+        >
+          {{ b === '全部' ? '全部典籍' : `《${b}》` }}
+        </button>
+      </div>
+
+      <!-- 势力/府邸筛选 -->
       <div class="filter-bar">
         <button
           v-for="k in kingdoms"
@@ -62,7 +87,7 @@ onMounted(loadFigures)
           {{ k }}
         </button>
         <span class="filter-count">
-          当前展示 {{ filtered.length }} 位（高频图谱 Top {{ figures.length }} / 全书共识别 {{ totalIdentified }} 位）
+          当前展示 {{ filtered.length }} 位（高频图谱 {{ figures.length }} 位 / 共识别 {{ totalIdentified }} 位）
         </span>
       </div>
 
@@ -75,12 +100,15 @@ onMounted(loadFigures)
           v-for="f in filtered"
           :key="f.id"
           class="figure-card figure-card--clickable"
-          @click="$emit('go', 'chat', { figure: f.name })"
+          @click="$emit('go', 'chat', { figure: f.name, book: f.book })"
         >
-          <div :class="['figure-seal', 'king-' + f.kingdom]">{{ f.mark }}</div>
+          <div class="figure-card-top">
+            <div :class="['figure-seal', 'king-' + f.kingdom]">{{ f.mark }}</div>
+            <span v-if="f.book" class="figure-book-badge">{{ f.book }}</span>
+          </div>
           <div class="figure-title">
             <h3>{{ f.name }}</h3>
-            <span v-if="f.zi && f.zi !== '—'">字{{ f.zi }}</span>
+            <span v-if="f.zi && f.zi !== '—'">{{ f.book === '红楼梦' ? f.zi : '字' + f.zi }}</span>
           </div>
           <div class="figure-meta">
             <span :class="['kingdom-tag', 'king-' + f.kingdom]">{{ f.kingdom }}</span>
@@ -99,7 +127,7 @@ onMounted(loadFigures)
 
       <div class="tip-bar">
         <span class="tip-mark">说明</span>
-        以上出场次数、涉及回目、共现关系与摘录均直接统计自 Milvus 已索引的真实《三国演义》语料。点击任意人物即可优先围绕该人物进入真实 RAG 问答。
+        以上出场次数、涉及回目、共现关系与摘录均直接统计自 Milvus 已索引的真实《三国演义》《红楼梦》语料。点击任意人物即可优先围绕该人物进入真实 RAG 问答。
       </div>
     </div>
   </div>

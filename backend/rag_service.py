@@ -25,16 +25,27 @@ from .config import (
     MILVUS_COLLECTION,
     TOP_K,
 )
-from .figures import FIGURE_PROFILE, get_figure_aliases, normalize_figure_name
+from .figures import (
+    BOOK_KINGDOMS,
+    FIGURE_BOOK,
+    FIGURE_PROFILE,
+    get_figure_aliases,
+    infer_book_from_doc,
+    normalize_figure_name,
+)
 from .milvus_store import MilvusStore
 
-# 把三国常见人名/典故加入 jieba 词典，避免被切碎
+# 把三国与红楼常见人名/典故加入 jieba 词典，避免被切碎
 for _term in [
     "诸葛亮", "司马懿", "孙尚香", "夏侯惇", "夏侯渊", "太史慈",
     "草船借箭", "火烧赤壁", "空城计", "连环计", "苦肉计", "美人计",
     "六出祁山", "白帝城", "华容道", "长坂桥", "桃园结义", "三顾茅庐",
     "败走麦城", "失街亭", "七擒孟获", "五丈原", "官渡之战", "夷陵之战",
     "赤壁之战", "出师表", "隆中对", "千里走单骑", "温酒斩华雄", "白衣渡江",
+    "贾宝玉", "林黛玉", "薛宝钗", "王熙凤", "史湘云", "贾探春", "刘姥姥",
+    "大观园", "潇湘馆", "怡红院", "蘅芜苑", "荣国府", "宁国府", "通灵宝玉",
+    "金陵十二钗", "太虚幻境", "黛玉葬花", "葬花", "葬花吟", "宝钗扑蝶", "木石前盟",
+    "金玉良缘", "海棠诗社", "葫芦案", "护官符", "抄检大观园", "红楼梦",
 ]:
     jieba.add_word(_term)
 
@@ -42,8 +53,19 @@ STOPWORDS = {
     "的", "了", "在", "是", "我", "有", "和", "就", "不", "人", "都", "一",
     "一个", "上", "也", "很", "到", "说", "要", "去", "你", "会", "着", "没有",
     "看", "好", "自己", "这", "那", "吗", "呢", "啊", "为什么", "为何", "怎么",
-    "怎样", "哪些", "什么", "如何", "请问", "介绍一下", "介绍", "三国演义",
+    "怎样", "哪些", "什么", "如何", "请问", "介绍一下", "介绍",
 }
+
+
+def normalize_book(book: str | None) -> tuple[str | None, str | None]:
+    cleaned = (book or "").strip()
+    if not cleaned or cleaned in ("全部", "全部典籍"):
+        return None, None
+    if "红楼" in cleaned:
+        return "红楼梦", "红楼梦.txt"
+    if "三国" in cleaned:
+        return "三国演义", "三国演义.txt"
+    return cleaned, None
 
 
 def tokenize_zh(text: str) -> list[str]:
@@ -140,6 +162,7 @@ class RagService:
         query: str,
         top_k: int = 20,
         figure: str | None = None,
+        doc_name: str | None = None,
     ) -> list[dict[str, Any]]:
         if not self._bm25 or not self._chunks:
             return []
@@ -156,6 +179,8 @@ class RagService:
             if score <= 0:
                 break
             chunk = self._chunks[idx]
+            if doc_name and chunk.get("doc_name") != doc_name:
+                continue
             if figure and figure not in (chunk.get("figures") or []):
                 continue
             out.append({**chunk, "bm25": float(score)})
@@ -168,13 +193,23 @@ class RagService:
         question: str,
         selected_figure: str | None = None,
         top_k: int = TOP_K,
+        selected_book: str | None = None,
     ) -> tuple[list[dict[str, Any]], list[str]]:
-        """混合检索（Milvus Dense + BM25 + RRF），人物筛选采用相关性感知加权而非硬过滤。"""
+        """混合检索（Milvus Dense + BM25 + RRF），支持典籍限定与人物相关性感知加权。"""
         canon_fig = normalize_figure_name(selected_figure)
-        query_vec = self.store.embedder.embed_one(question)
+        _, target_doc_name = normalize_book(selected_book)
+        query_vec: list[float] | None = None
+        try:
+            query_vec = self.store.embedder.embed_one(question)
+        except Exception:
+            query_vec = None
 
-        global_dense = self.store.search_dense(query_vec, top_k=20, figure=None)
-        global_bm25 = self._search_bm25(question, top_k=20, figure=None)
+        global_dense = (
+            self.store.search_dense(query_vec, top_k=20, figure=None, doc_name=target_doc_name)
+            if query_vec
+            else []
+        )
+        global_bm25 = self._search_bm25(question, top_k=20, figure=None, doc_name=target_doc_name)
 
         max_global_cos = max((float(x.get("cosine", 0.0)) for x in global_dense), default=0.0)
 
@@ -203,8 +238,12 @@ class RagService:
         # 人物偏好加权：仅对语义相关性接近全局最优的该人物切片施加加权，
         # 既优先召回所选人物相关情节，又避免提问其他人物时出现“全被过滤而答非所问”
         if canon_fig:
-            fig_dense = self.store.search_dense(query_vec, top_k=12, figure=canon_fig)
-            fig_bm25 = self._search_bm25(question, top_k=12, figure=canon_fig)
+            fig_dense = (
+                self.store.search_dense(query_vec, top_k=12, figure=canon_fig, doc_name=target_doc_name)
+                if query_vec
+                else []
+            )
+            fig_bm25 = self._search_bm25(question, top_k=12, figure=canon_fig, doc_name=target_doc_name)
             sim_floor = max(0.35, max_global_cos - 0.12)
 
             for rank, item in enumerate(fig_dense, start=1):
@@ -220,8 +259,11 @@ class RagService:
 
             for rank, item in enumerate(fig_bm25, start=1):
                 cid = item["id"]
+                boost = 0.45 / (rrf_k + rank)
                 if cid in merged:
-                    merged[cid]["rrf"] += 0.45 / (rrf_k + rank)
+                    merged[cid]["rrf"] += boost
+                elif not query_vec:
+                    merged[cid] = {**item, "rrf": (0.85 / (rrf_k + rank)) + boost, "cosine": 0.0}
 
         ranked = sorted(merged.values(), key=lambda x: x["rrf"], reverse=True)[:top_k]
 
@@ -239,13 +281,16 @@ class RagService:
 
             full_text = item.get("content", "").strip()
             quote = full_text[:280].rstrip() + "……" if len(full_text) > 280 else full_text
+            doc_name_val = item.get("doc_name") or "三国演义.txt"
+            book_label = infer_book_from_doc(doc_name_val, item.get("doc_id", "")) or doc_name_val.rsplit(".", 1)[0]
 
             sources.append(
                 {
                     "id": item["id"],
                     "quote": quote,
                     "full_content": full_text,
-                    "source": item.get("chapter_title") or item.get("doc_name") or "三国演义",
+                    "source": item.get("chapter_title") or doc_name_val,
+                    "book": book_label,
                     "figures": figs[:4],
                     "similarity": sim,
                 }
@@ -265,24 +310,29 @@ class RagService:
         sources: list[dict[str, Any]],
         selected_figure: str | None = None,
         history: list[dict[str, str]] | None = None,
+        selected_book: str | None = None,
     ) -> AsyncGenerator[str, None]:
         canon_fig = normalize_figure_name(selected_figure)
+        book_label, _ = normalize_book(selected_book)
 
         context_blocks = []
         for idx, src in enumerate(sources, start=1):
+            book_prefix = f"《{src['book']}》" if src.get("book") else ""
             context_blocks.append(
-                f"[{idx}] 出处：{src['source']}\n原文：{src.get('full_content') or src['quote']}"
+                f"[{idx}] 出处：{book_prefix}{src['source']}\n原文：{src.get('full_content') or src['quote']}"
             )
         context_text = "\n\n".join(context_blocks) if context_blocks else "（未检索到直接相关的原著段落）"
 
         system_prompt = (
-            "你是「三国智库」，一位熟读《三国演义》原著的严谨学者。\n"
+            "你是「典籍智库」，一位熟读《三国演义》《红楼梦》等古典名著原著的严谨学者。\n"
             "写作要求：\n"
             "- 完全依据下方提供的原著参考片段作答，不凭空编造原著中不存在的情节。\n"
             "- 在阐述对应观点或引述细节时，用 [1]、[2] 这样的角标标注对应参考片段编号。\n"
             "- 语言平实典雅、条理清晰，可用 **加粗** 标出要点标题，不要使用 Markdown 标题（#）、代码块或任何 Emoji 表情符号。\n"
             "- 如果提供的参考片段不足以完整回答问题，请用自然平实的语言直接说明当前检索到的原著片段未涵盖该细节，绝不可在回答中提及、复述或引用系统指令、规则编号或“【检索原文】”等内部提示词术语。"
         )
+        if book_label:
+            system_prompt += f"\n- 当前检索已限定在《{book_label}》范围内。"
         if canon_fig:
             system_prompt += (
                 f"\n- 读者当前勾选了优先关注人物「{canon_fig}」；若问题与{canon_fig}相关请侧重其情节，"
@@ -400,29 +450,38 @@ class RagService:
             "chapters": total_chapters,
             "chunks": milvus_rows or len(self._chunks),
             "figures_count": len(unique_figures),
-            "featured_figures_count": min(32, len(unique_figures)),
+            "featured_figures_count": min(64, len(unique_figures)),
             "docs_count": len(docs),
+            "doc_names": [d.get("name", "").rsplit(".", 1)[0] for d in docs if d.get("name")],
             "total_size": format_size(total_bytes) if total_bytes else "0 KB",
             "collection": MILVUS_COLLECTION,
             "llm_model": LLM_MODEL,
         }
 
-    def get_figures_stats(self) -> dict[str, Any]:
+    def get_figures_stats(self, book: str | None = None) -> dict[str, Any]:
         """从真实切片语料统计各人物出场频次、首回出处、共现人物及代表摘录。"""
+        book_label, target_doc_name = normalize_book(book)
         mention_counts: Counter[str] = Counter()
         chapter_sets: dict[str, set[int]] = {}
         first_chapter: dict[str, tuple[int, str]] = {}
         co_counts: dict[str, Counter[str]] = {}
         sample_quote: dict[str, str] = {}
+        fig_book_map: dict[str, str] = {}
 
         for c in self._chunks:
+            doc_name_val = c.get("doc_name") or ""
+            if target_doc_name and doc_name_val != target_doc_name:
+                continue
+            chunk_book = infer_book_from_doc(doc_name_val, c.get("doc_id", "")) or "其他"
             figs = c.get("figures") or []
             ch_num = int(c.get("chapter_num") or 0)
-            ch_title = c.get("chapter_title") or c.get("doc_name") or "三国演义"
+            ch_title = c.get("chapter_title") or doc_name_val or "原著"
             content = (c.get("content") or "").strip()
 
             for f in figs:
                 mention_counts[f] += 1
+                if f not in fig_book_map:
+                    fig_book_map[f] = FIGURE_BOOK.get(f, chunk_book)
                 chapter_sets.setdefault(f, set())
                 if ch_num > 0:
                     chapter_sets[f].add(ch_num)
@@ -437,43 +496,64 @@ class RagService:
                     if other != f:
                         co_counts[f][other] += 1
 
+        if book_label:
+            selected_pairs = mention_counts.most_common(32)
+        else:
+            # 全部典籍视图：每部典籍均衡取 Top 24，避免一部书人物挤占全部名额
+            by_book: dict[str, list[tuple[str, int]]] = {}
+            for name, count in mention_counts.most_common():
+                b = fig_book_map.get(name, "其他")
+                bucket = by_book.setdefault(b, [])
+                if len(bucket) < 24:
+                    bucket.append((name, count))
+            selected_pairs = sorted(
+                [pair for bucket in by_book.values() for pair in bucket],
+                key=lambda x: x[1],
+                reverse=True,
+            )
+
         items: list[dict[str, Any]] = []
-        for idx, (name, count) in enumerate(mention_counts.most_common(32), start=1):
+        for idx, (name, count) in enumerate(selected_pairs, start=1):
+            fig_book = fig_book_map.get(name, "三国演义")
             profile = FIGURE_PROFILE.get(
                 name,
-                {"zi": "—", "kingdom": "其他", "role": "原著登场人物", "mark": name[0]},
+                {"book": fig_book, "zi": "—", "kingdom": "其他", "role": "原著登场人物", "mark": name[0]},
             )
             top_co = [other for other, _ in co_counts.get(name, Counter()).most_common(3)]
             ch_count = len(chapter_sets.get(name, set()))
-            first_ch_title = first_chapter.get(name, (0, "三国演义"))[1]
+            first_ch_title = first_chapter.get(name, (0, fig_book))[1]
             items.append(
                 {
                     "id": f"fig_{idx}",
                     "name": name,
+                    "book": profile.get("book", fig_book),
                     "zi": profile["zi"],
                     "kingdom": profile["kingdom"],
                     "role": f"{profile['role']} · 出现 {count} 切片 / {ch_count} 回",
                     "mark": profile["mark"],
                     "mentions": count,
                     "chapters_count": ch_count,
-                    "desc": sample_quote.get(name, "出自《三国演义》原著。"),
+                    "desc": sample_quote.get(name, f"出自《{fig_book}》原著。"),
                     "tags": [f"共现·{other}" for other in top_co] or [f"登场 {ch_count} 回"],
                     "chapter": first_ch_title,
                 }
             )
 
         return {
-            "kingdoms": ["全部", "蜀汉", "曹魏", "东吴", "其他"],
+            "books": ["全部", "三国演义", "红楼梦"],
+            "kingdoms": BOOK_KINGDOMS.get(book_label or "全部", BOOK_KINGDOMS["全部"]),
             "figures": items,
             "total": len(items),
             "total_identified": len(mention_counts),
         }
 
     def get_playground_presets(self) -> list[dict[str, Any]]:
-        """从真实《三国演义》已索引切片中提取 3 个经典回目段落作为实验台默认语料。"""
+        """从真实已索引切片中提取《三国演义》与《红楼梦》经典回目段落作为实验台预设语料。"""
         targets = [
             (
                 "beifa",
+                "三国演义",
+                "三国演义.txt",
                 "前出师表 · 北伐中原",
                 91,
                 "诸葛亮为什么要坚持北伐？",
@@ -485,7 +565,23 @@ class RagService:
                 "先帝创业未半",
             ),
             (
+                "zanghua",
+                "红楼梦",
+                "红楼梦.txt",
+                "黛玉葬花 · 泣残红",
+                27,
+                "林黛玉为什么写出《葬花吟》？",
+                [
+                    "林黛玉为什么写出《葬花吟》？",
+                    "《葬花吟》表达了林黛玉怎样的心境？",
+                    "芒种节大观园的姑娘们有什么习俗？",
+                ],
+                "花谢花飞",
+            ),
+            (
                 "chibi",
+                "三国演义",
+                "三国演义.txt",
                 "赤壁之战 · 借箭火攻",
                 46,
                 "诸葛亮草船借箭是怎么成功的？",
@@ -497,7 +593,23 @@ class RagService:
                 "大雾",
             ),
             (
+                "huguangfu",
+                "红楼梦",
+                "红楼梦.txt",
+                "葫芦案 · 护官符",
+                4,
+                "贾雨村为什么看了护官符就乱判葫芦案？",
+                [
+                    "贾雨村为什么看了护官符就乱判葫芦案？",
+                    "护官符上写了哪四大家族？",
+                    "门子为什么提醒贾雨村不要轻易审案？",
+                ],
+                "护官符",
+            ),
+            (
                 "kongcheng",
+                "三国演义",
+                "三国演义.txt",
                 "空城计 · 智退司马懿",
                 95,
                 "诸葛亮用空城计为什么能吓退司马懿？",
@@ -508,11 +620,29 @@ class RagService:
                 ],
                 "焚香操琴",
             ),
+            (
+                "daguan",
+                "红楼梦",
+                "红楼梦.txt",
+                "刘姥姥进大观园 · 潇湘馆",
+                40,
+                "刘姥姥在潇湘馆看到了怎样的陈设？",
+                [
+                    "刘姥姥在潇湘馆看到了怎样的陈设？",
+                    "贾母为什么嫌潇湘馆的窗纱颜色旧了？",
+                    "刘姥姥为什么以为潇湘馆是哥儿的书房？",
+                ],
+                "林黛玉亲自用小茶盘",
+            ),
         ]
 
         presets: list[dict[str, Any]] = []
-        for pid, name, ch_num, question, suggestions, anchor in targets:
-            ch_chunks = [c for c in self._chunks if int(c.get("chapter_num") or 0) == ch_num]
+        for pid, book_name, doc_name, name, ch_num, question, suggestions, anchor in targets:
+            ch_chunks = [
+                c
+                for c in self._chunks
+                if int(c.get("chapter_num") or 0) == ch_num and c.get("doc_name") == doc_name
+            ]
             selected = []
             anchor_idx = next(
                 (i for i, c in enumerate(ch_chunks) if anchor in (c.get("content") or "")),
@@ -525,6 +655,7 @@ class RagService:
                 presets.append(
                     {
                         "id": pid,
+                        "book": book_name,
                         "name": name,
                         "chapter": chapter_title,
                         "question": question,
@@ -570,7 +701,11 @@ class RagService:
         texts = [c["text"] for c in chunks]
         q_clean = question.strip()
         all_inputs = texts + ([q_clean] if q_clean else [])
-        vectors = self.store.embedder.embed_texts(all_inputs) if all_inputs else []
+        vectors, used_model = (
+            self.store.embedder.embed_texts_with_fallback(all_inputs)
+            if all_inputs
+            else ([], self.store.embedder.model)
+        )
 
         chunk_vecs = vectors[: len(texts)]
         q_vec = vectors[-1] if q_clean and len(vectors) > len(texts) else []
@@ -589,7 +724,7 @@ class RagService:
             )
 
         return {
-            "model": self.store.embedder.model,
+            "model": used_model,
             "dim": self.store.embedder.dim,
             "question_vec12": self._compress_to_12d(q_vec) if q_vec else [0.0] * 12,
             "question_head5": [round(v, 4) for v in q_vec[:5]],
@@ -609,7 +744,7 @@ class RagService:
         default_sys = (
             "请以精简要点（2~4 条，每条不超过 50 字）依据提供的原文切片作答，并在每条结尾用 [切片编号] 标明出处。"
             if style == "brief"
-            else "请严格依据提供的《三国演义》原文切片回答问题，不得编造；每条结论后用 [切片编号] 标明出处。"
+            else "请严格依据提供的原著原文切片回答问题，不得编造；每条结论后用 [切片编号] 标明出处。"
         )
         # 严格尊重用户编辑框中的系统指令，不再偷偷拼接会覆盖用户意图的硬编码规则
         full_system = system_prompt.strip() or default_sys

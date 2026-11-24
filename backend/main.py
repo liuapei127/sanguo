@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from .config import TOP_K, UPLOAD_DIR
 from .rag_service import ConversationStore, RagService
 
-app = FastAPI(title="三国智库 RAG API", version="1.1.0")
+app = FastAPI(title="名著智库 RAG API", version="1.2.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -31,6 +31,7 @@ class ChatMessage(BaseModel):
 
 class ChatRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=1000)
+    book: str | None = "全部"
     figure: str | None = "全部"
     top_k: int = Field(default=TOP_K, ge=1, le=10)
     history: list[ChatMessage] = Field(default_factory=list)
@@ -82,8 +83,8 @@ def get_stats() -> dict[str, Any]:
 
 
 @app.get("/api/figures")
-def get_figures() -> dict[str, Any]:
-    return rag_service.get_figures_stats()
+def get_figures(book: str | None = None) -> dict[str, Any]:
+    return rag_service.get_figures_stats(book=book)
 
 
 @app.get("/api/library")
@@ -193,6 +194,7 @@ async def chat_stream(req: ChatRequest) -> StreamingResponse:
                 question=req.question,
                 selected_figure=req.figure,
                 top_k=req.top_k,
+                selected_book=req.book,
             )
             client_sources = [
                 {
@@ -200,6 +202,7 @@ async def chat_stream(req: ChatRequest) -> StreamingResponse:
                     "quote": s["quote"],
                     "full_content": s.get("full_content") or s["quote"],
                     "source": s["source"],
+                    "book": s.get("book", ""),
                     "figures": s["figures"],
                     "similarity": s["similarity"],
                 }
@@ -211,6 +214,7 @@ async def chat_stream(req: ChatRequest) -> StreamingResponse:
                     "sources": client_sources,
                     "figures": figures,
                     "active_figure": req.figure if req.figure and req.figure != "全部" else None,
+                    "active_book": req.book if req.book and req.book not in ("全部", "全部典籍") else None,
                 },
             )
 
@@ -220,6 +224,7 @@ async def chat_stream(req: ChatRequest) -> StreamingResponse:
                 sources=sources,
                 selected_figure=req.figure,
                 history=history_dicts,
+                selected_book=req.book,
             ):
                 yield _sse("delta", {"content": piece})
 

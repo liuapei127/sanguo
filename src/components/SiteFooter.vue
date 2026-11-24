@@ -6,9 +6,9 @@ defineEmits(['navigate'])
   <footer class="site-footer">
     <div class="footer-inner">
       <div class="footer-brand">
-        <span class="footer-seal">三</span>
+        <span class="footer-seal">典</span>
         <div>
-          <strong>三国智库</strong>
+          <strong>名著智库</strong>
           <p>让每一次提问，都能回到原著本身。</p>
         </div>
       </div>
@@ -21,7 +21,7 @@ defineEmits(['navigate'])
       </div>
       <div class="footer-note">
         <span>Milvus + 阿里云百炼真实 RAG 驱动</span>
-        <span>语料来源：《三国演义》</span>
+        <span>语料来源：《三国演义》《红楼梦》</span>
       </div>
     </div>
   </footer>
