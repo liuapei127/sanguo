@@ -22,7 +22,7 @@ const PROMPT_PRESETS = {
 
 const current = computed(() => steps[step.value - 1])
 
-// ===== Step 1: 从后端真实《三国演义》语料加载预设 =====
+// ===== Step 1: 从后端真实四大名著语料加载预设 =====
 const corpusPresets = ref([])
 const loadingPresets = ref(true)
 const activePresetId = ref('')
@@ -508,7 +508,7 @@ function barColor(sim) {
         <div>
           <div class="eyebrow">REAL RAG PLAYGROUND</div>
           <h1>RAG 实时实验台</h1>
-          <p>语料取自真实《三国演义》《红楼梦》知识库，向量化调用百炼 {{ embedModel }}（{{ embedDim }} 维），回答由百炼 {{ genModel }} 实时生成。</p>
+          <p>语料取自真实四大名著知识库，向量化调用百炼 {{ embedModel }}（{{ embedDim }} 维），回答由百炼 {{ genModel }} 实时生成。</p>
         </div>
         <div class="flow-actions">
           <button class="btn-ghost" @click="resetAll">重置全部参数</button>
@@ -544,7 +544,7 @@ function barColor(sim) {
       <div class="flow-intro">
         <div class="flow-intro-badge">第 {{ step }} 步 / 共 7 步</div>
         <h2>{{ current.title }}</h2>
-        <p v-if="step === 1">从后端已索引的《三国演义》《红楼梦》原著中选取真实回目段落，或直接编辑/粘贴任意文本作为实验语料（至少 20 字）。</p>
+        <p v-if="step === 1">从后端已索引的四大名著原著中选取真实回目段落，或直接编辑/粘贴任意文本作为实验语料（至少 20 字）。</p>
         <p v-if="step === 2">拖动滑块实时改变切片大小与重叠字数，淡金色高亮即为与上一片的重叠部分；你也可以手动合并或删除任意切片。</p>
         <p v-if="step === 3">调用阿里云百炼 {{ embedModel }} 为当前 {{ chunksWithVec.length }} 个切片实时生成真实 {{ embedDim }} 维向量（色块展示 12 段能量分布，下方附前 3 维真实浮点值）。</p>
         <p v-if="step === 4">自由修改问题或点选推荐问题，调用同一个百炼 Embedding 模型将其编码为 {{ embedDim }} 维向量。</p>

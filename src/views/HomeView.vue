@@ -36,7 +36,7 @@ const features = [
   {
     mark: '人',
     title: '按典籍与人物提问',
-    desc: '支持限定《三国演义》或《红楼梦》，锁定诸葛亮、林黛玉等人物，结合字号别名精准召回。'
+    desc: '支持限定《三国演义》《红楼梦》《水浒传》或《西游记》，锁定诸葛亮、武松、孙悟空等人物，结合字号别名精准召回。'
   },
   {
     mark: '回',
@@ -54,11 +54,13 @@ const hotQuestions = [
   '诸葛亮为什么要六出祁山？',
   '林黛玉为什么要在芒种节葬花？',
   '赤壁之战曹操为何败走华容道？',
-  '贾雨村为什么看了护官符就乱判葫芦案？'
+  '贾雨村为什么看了护官符就乱判葫芦案？',
+  '武松是怎样在景阳冈打虎的？',
+  '孙悟空为什么被压在五行山下？'
 ]
 
 const steps = [
-  { n: '01', title: '切分入库', desc: '将《三国演义》《红楼梦》按回目与段落切分，通过百炼向量模型写入 Milvus。' },
+  { n: '01', title: '切分入库', desc: '将四大名著按回目与段落切分，通过百炼向量模型写入 Milvus。' },
   { n: '02', title: '混合检索', desc: '用大白话提问，系统并行执行 Milvus 向量检索与 BM25 关键词召回。' },
   { n: '03', title: '溯源生成', desc: '百炼 Qwen 严格依据召回原文流式作答，右侧同步展示原文出处。' }
 ]
@@ -70,10 +72,10 @@ const steps = [
     <section class="hero">
       <div class="hero-inner">
         <div class="hero-copy">
-          <div class="hero-tag"><span></span> 专为《三国演义》《红楼梦》打造的问答助手</div>
+          <div class="hero-tag"><span></span> 专为四大名著打造的问答助手</div>
           <h1>问典籍，<em>有据可依</em></h1>
           <p class="hero-sub">
-            不用翻遍二百四十回，直接问你想知道的。<br />
+            不用翻完整部原著，直接问你想知道的。<br />
             每个答案都从原著中检索而来，附原文、标出处，读完就能去核对。
           </p>
           <div class="hero-actions">
@@ -90,7 +92,7 @@ const steps = [
           <div class="visual-paper">
             <div class="visual-head">
               <span class="visual-seal">典</span>
-              <div><strong>名著智库</strong><small>《三国演义》·《红楼梦》智能问答</small></div>
+              <div><strong>名著智库</strong><small>四大名著智能问答</small></div>
             </div>
             <div class="visual-q">问：诸葛亮为什么要北伐？</div>
             <div class="visual-line"></div>

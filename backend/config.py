@@ -5,6 +5,9 @@ from dotenv import load_dotenv
 ROOT_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT_DIR / ".env")
 
+# Keep this server-side; an unset or short token disables administrator access.
+ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "").strip()
+
 DASHSCOPE_API_KEY = os.getenv("DASHSCOPE_API_KEY", "").strip()
 DASHSCOPE_BASE_URL = os.getenv(
     "DASHSCOPE_BASE_URL",
@@ -38,9 +41,13 @@ CONVERSATIONS_FILE = DATA_DIR / "conversations.json"
 CONVERSATIONS_DIR = DATA_DIR / "conversations"
 DEFAULT_CORPUS_FILE = ROOT_DIR / "三国演义.txt"
 HONGLOU_CORPUS_FILE = ROOT_DIR / "红楼梦.txt"
+SHUIHU_CORPUS_FILE = ROOT_DIR / "水浒传.txt"
+XIYOU_CORPUS_FILE = ROOT_DIR / "西游记.txt"
 DEFAULT_CORPORA: list[tuple[str, Path]] = [
     ("d1", DEFAULT_CORPUS_FILE),
     ("d2", HONGLOU_CORPUS_FILE),
+    ("d3", SHUIHU_CORPUS_FILE),
+    ("d4", XIYOU_CORPUS_FILE),
 ]
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)

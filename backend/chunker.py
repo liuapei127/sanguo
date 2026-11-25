@@ -8,6 +8,8 @@ from .figures import extract_figures, infer_book_from_doc
 CHAPTER_RE = re.compile(
     r"^\s*第([一二三四五六七八九十百零〇两\d]+)回[\s　]+(.+?)\s*$"
 )
+PROLOGUE_RE = re.compile(r"^\s*楔子[\s　]+(.+?)\s*$")
+BOOK_TITLE_MARKERS = ("三国演义", "红楼梦", "水浒传", "西游记")
 
 CN_NUM_MAP = {
     "零": 0,
@@ -150,17 +152,26 @@ def parse_and_chunk_text(
         if not stripped:
             continue
         m = CHAPTER_RE.match(stripped)
-        if m:
+        prologue = PROLOGUE_RE.match(stripped) if not m else None
+        if m or prologue:
             if current_paras:
                 sections.append((current_num, current_title, current_paras))
                 current_paras = []
-            cn_num, heading = m.group(1), m.group(2).strip()
-            current_num = cn_to_int(cn_num)
-            current_title = f"第{cn_num}回 · {heading}"
+            if m:
+                cn_num, heading = m.group(1), m.group(2).strip()
+                current_num = cn_to_int(cn_num)
+                current_title = f"第{cn_num}回 · {heading}"
+            else:
+                current_num = 0
+                current_title = f"楔子 · {prologue.group(1).strip()}"
             chapter_count += 1
         else:
-            # 跳过开头纯书名行（如“《三国演义》罗贯中”“《红楼梦》曹雪芹”）
-            if chapter_count == 0 and len(stripped) < 25 and ("三国演义" in stripped or "红楼梦" in stripped):
+            # 跳过开头纯书名行（如“《三国演义》罗贯中”“《西游记》吴承恩”）
+            if (
+                chapter_count == 0
+                and len(stripped) < 25
+                and any(marker in stripped for marker in BOOK_TITLE_MARKERS)
+            ):
                 continue
             current_paras.append(stripped)
 

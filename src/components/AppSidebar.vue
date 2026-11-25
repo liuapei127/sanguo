@@ -47,7 +47,7 @@ defineEmits(['new', 'select', 'delete'])
       <div class="kb-card">
         <div class="kb-icon">卷</div>
         <div class="kb-info">
-          <strong>{{ kbInfo.docNames?.length ? kbInfo.docNames.join(' · ') : '三国演义 · 红楼梦' }}</strong>
+          <strong>{{ kbInfo.docNames?.length ? kbInfo.docNames.join(' · ') : '三国演义 · 红楼梦 · 水浒传 · 西游记' }}</strong>
           <span>{{ kbInfo.totalSize }} · {{ kbInfo.chunks ? kbInfo.chunks.toLocaleString() + ' 切片' : '已索引' }}</span>
         </div>
         <span class="kb-check">✓</span>

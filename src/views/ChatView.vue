@@ -28,8 +28,8 @@ const draft = ref('')
 const highlightedSourceIndex = ref(-1)
 const highlightSeq = ref(0)
 const kbInfo = ref({
-  docsCount: 2,
-  docNames: ['三国演义', '红楼梦'],
+  docsCount: 4,
+  docNames: ['三国演义', '红楼梦', '水浒传', '西游记'],
   chunks: 0,
   totalSize: '加载中…'
 })

@@ -6,7 +6,7 @@ from .rag_service import RagService
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="将《三国演义.txt》《红楼梦.txt》等默认语料切分并索引到 Milvus")
+    parser = argparse.ArgumentParser(description="将《三国演义》《红楼梦》《水浒传》《西游记》等默认语料切分并索引到 Milvus")
     parser.add_argument("--force", action="store_true", help="即使已存在也强制重新索引")
     args = parser.parse_args()
 

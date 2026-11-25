@@ -21,7 +21,7 @@ defineEmits(['navigate'])
       </div>
       <div class="footer-note">
         <span>Milvus + 阿里云百炼真实 RAG 驱动</span>
-        <span>语料来源：《三国演义》《红楼梦》</span>
+        <span>语料来源：《三国演义》《红楼梦》《水浒传》《西游记》</span>
       </div>
     </div>
   </footer>

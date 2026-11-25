@@ -26,7 +26,7 @@ function navigate(id) {
         <span class="brand-seal">典</span>
         <span class="brand-copy">
           <strong>名著智库</strong>
-          <small>《三国演义》·《红楼梦》智能问答</small>
+          <small>四大名著智能问答</small>
         </span>
       </button>
 

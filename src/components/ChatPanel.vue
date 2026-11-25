@@ -17,11 +17,13 @@ const scrollEl = ref(null)
 const busyNotice = ref('')
 let noticeTimer = null
 
-const bookOptions = ['全部', '三国演义', '红楼梦']
+const bookOptions = ['全部', '三国演义', '红楼梦', '水浒传', '西游记']
 const bookFigurePresets = {
-  全部: ['全部', '诸葛亮', '曹操', '贾宝玉', '林黛玉', '王熙凤'],
+  全部: ['全部', '诸葛亮', '林黛玉', '宋江', '孙悟空', '武松'],
   三国演义: ['全部', '诸葛亮', '曹操', '关羽', '刘备'],
-  红楼梦: ['全部', '贾宝玉', '林黛玉', '薛宝钗', '王熙凤']
+  红楼梦: ['全部', '贾宝玉', '林黛玉', '薛宝钗', '王熙凤'],
+  水浒传: ['全部', '宋江', '林冲', '武松', '鲁智深'],
+  西游记: ['全部', '孙悟空', '唐僧', '猪八戒', '沙僧']
 }
 const figureOptions = computed(() => {
   const base = bookFigurePresets[props.selectedBook] || bookFigurePresets['全部']
@@ -139,8 +141,8 @@ function onBodyClick(e, msgIndex) {
     <div ref="scrollEl" class="chat-scroll">
       <div v-if="showWelcome" class="welcome">
         <div class="welcome-seal">典</div>
-        <h2>试试问我关于三国或红楼的任何问题</h2>
-        <p>我会从《三国演义》《红楼梦》原著中检索相关段落，再组织成答案，并附上可点击核对的原文出处。</p>
+        <h2>试试问我关于四大名著的任何问题</h2>
+        <p>我会从《三国演义》《红楼梦》《水浒传》《西游记》原著中检索相关段落，再组织成答案，并附上可点击核对的原文出处。</p>
         <div class="suggest-grid">
           <button
             v-for="(s, i) in suggestions"
