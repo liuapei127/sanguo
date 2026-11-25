@@ -1,0 +1,3 @@
+# Only needed to run backend/evals/run_shuihu_ragas.py
+ragas==0.4.4
+instructor>=1.8.0,<1.18

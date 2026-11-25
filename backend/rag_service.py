@@ -79,6 +79,139 @@ def normalize_book(book: str | None) -> tuple[str | None, str | None]:
     return cleaned, None
 
 
+_SUBQUESTION_SPLIT = re.compile(r"[？?！!。；;]+")
+_SUBQUESTION_CUE = re.compile(r"什么|多少|为什么|为何|谁|怎样|怎么|哪些|如何")
+
+
+def split_subquestions(question: str) -> list[str]:
+    """把一句话里的几问拆开。整句本身已经检索过，这里只返回额外的子问题。"""
+    text = re.sub(r"\s+", "", (question or "").strip())
+    if not text:
+        return []
+    parts = [part.strip(" ，,、") for part in _SUBQUESTION_SPLIT.split(text)]
+    parts = [part for part in parts if len(part) >= 4]
+    if len(parts) < 2 and len(_SUBQUESTION_CUE.findall(text)) >= 2:
+        parts = [part.strip(" ，,、") for part in re.split(r"[，,、]+", text)]
+        parts = [part for part in parts if len(part) >= 4 and _SUBQUESTION_CUE.search(part)]
+    full = text.strip("？?！!。；;")
+    seen: set[str] = set()
+    out: list[str] = []
+    for part in parts:
+        if not part or part == full or part in seen:
+            continue
+        seen.add(part)
+        out.append(part)
+        if len(out) >= 3:
+            break
+    return out
+
+
+def _chapter_key(item: dict[str, Any]) -> tuple[str, int]:
+    return (str(item.get("doc_name") or ""), int(item.get("chapter_num") or 0))
+
+
+def _chunk_index(item: dict[str, Any]) -> int:
+    try:
+        return int(item.get("chunk_index") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _seed_hit(hits: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """子问题的最佳切片。紧挨着的下一片也命中时，答案多半写在切段后面。"""
+    if not hits:
+        return None
+    picked = hits[0]
+    if len(hits) > 1:
+        nxt = hits[1]
+        if (
+            _chapter_key(nxt) == _chapter_key(picked)
+            and _chunk_index(nxt) == _chunk_index(picked) + 1
+        ):
+            return nxt
+    return picked
+
+
+def select_spread(
+    ranked: list[dict[str, Any]],
+    top_k: int,
+    seed_ids: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """同一回里错开切片。子问题各自的最佳命中先留下，其余名额不再留给相邻片段。"""
+    if top_k <= 0 or not ranked:
+        return []
+
+    by_id: dict[str, dict[str, Any]] = {}
+    for item in ranked:
+        by_id.setdefault(str(item.get("id")), item)
+
+    chosen: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for seed_id in seed_ids or []:
+        item = by_id.get(str(seed_id))
+        if item is None or str(seed_id) in seen:
+            continue
+        chosen.append(item)
+        seen.add(str(seed_id))
+        if len(chosen) >= top_k:
+            break
+
+    # 子问题加分会把邻回抬进前几名。是否“挤在同一回”只看主检索的名次。
+    if any("_main_rrf" in item for item in ranked):
+        head_pool = [item for item in ranked if "_main_rrf" in item]
+        head_pool.sort(key=lambda item: float(item.get("_main_rrf") or 0), reverse=True)
+        head = head_pool[:8]
+    else:
+        head = ranked[:8]
+    counts = Counter(_chapter_key(item) for item in head)
+    dominant, count = counts.most_common(1)[0]
+    concentrated = count >= 5 and count / len(head) >= 0.6
+    fill_from = (
+        [item for item in ranked if _chapter_key(item) == dominant] if concentrated else ranked
+    )
+
+    def far_enough(item: dict[str, Any], min_distance: int) -> bool:
+        key = _chapter_key(item)
+        index = _chunk_index(item)
+        for prev in chosen:
+            if _chapter_key(prev) == key and abs(index - _chunk_index(prev)) < min_distance:
+                return False
+        return True
+
+    for distance in (3, 2, 1):
+        for item in fill_from:
+            item_id = str(item.get("id"))
+            if item_id in seen or not far_enough(item, distance):
+                continue
+            chosen.append(item)
+            seen.add(item_id)
+            if len(chosen) >= top_k:
+                break
+        if len(chosen) >= top_k:
+            break
+    if len(chosen) < top_k:
+        for item in fill_from:
+            item_id = str(item.get("id"))
+            if item_id in seen:
+                continue
+            chosen.append(item)
+            seen.add(item_id)
+            if len(chosen) >= top_k:
+                break
+    if len(chosen) < top_k:
+        for item in ranked:
+            item_id = str(item.get("id"))
+            if item_id in seen:
+                continue
+            chosen.append(item)
+            seen.add(item_id)
+            if len(chosen) >= top_k:
+                break
+    if len({_chapter_key(item) for item in chosen}) == 1:
+        chosen = sorted(chosen, key=_chunk_index)
+    return chosen
+
+
 def tokenize_zh(text: str) -> list[str]:
     tokens = []
     for tok in jieba.lcut(text):
@@ -276,14 +409,48 @@ class RagService:
                 elif not query_vec:
                     merged[cid] = {**item, "rrf": (0.85 / (rrf_k + rank)) + boost, "cosine": 0.0}
 
-        ranked = sorted(merged.values(), key=lambda x: x["rrf"], reverse=True)[:top_k]
+        for item in merged.values():
+            item["_main_rrf"] = item["rrf"]
+
+        seed_ids: list[str] = []
+        for subquestion in split_subquestions(question):
+            sub_hits = self._search_bm25(subquestion, top_k=8, figure=None, doc_name=target_doc_name)
+            picked = _seed_hit(sub_hits)
+            if picked is not None:
+                seed_ids.append(str(picked["id"]))
+            for rank, item in enumerate(sub_hits, start=1):
+                cid = item["id"]
+                increment = 1.0 / (rrf_k + rank)
+                if cid in merged:
+                    merged[cid]["rrf"] += increment
+                else:
+                    merged[cid] = {
+                        **item,
+                        "rrf": increment,
+                        "cosine": float(item.get("cosine") or 0.0),
+                    }
+
+        ranked_all = sorted(merged.values(), key=lambda x: x["rrf"], reverse=True)
+        for index, item in enumerate(ranked_all):
+            item["_rrf_rank"] = index
+        by_id = {str(item.get("id")): item for item in ranked_all}
+        primary_key = _chapter_key(ranked_all[0]) if ranked_all else None
+        kept_seeds = [
+            seed_id
+            for seed_id in seed_ids
+            if seed_id in by_id and _chapter_key(by_id[seed_id]) == primary_key
+        ]
+        if ranked_all:
+            kept_seeds.insert(0, str(ranked_all[0]["id"]))
+        ranked = select_spread(ranked_all, top_k, kept_seeds)
 
         sources: list[dict[str, Any]] = []
         figure_counter: dict[str, int] = {}
 
         for idx, item in enumerate(ranked, start=1):
             raw_cos = float(item.get("cosine", 0.0))
-            sim = raw_cos if raw_cos > 0 else max(0.58, 0.80 - 0.04 * (idx - 1))
+            rank = int(item.get("_rrf_rank") or idx - 1)
+            sim = raw_cos if raw_cos > 0 else max(0.58, 0.80 - 0.04 * rank)
             sim = round(min(0.99, max(0.35, sim)), 2)
 
             figs = list(item.get("figures") or [])
