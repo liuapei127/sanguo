@@ -7,10 +7,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from .config import TOP_K, UPLOAD_DIR
+from .admin import AdminAuthorizationMiddleware
+from .config import ADMIN_TOKEN, TOP_K, UPLOAD_DIR
 from .rag_service import ConversationStore, RagService
 
 app = FastAPI(title="名著智库 RAG API", version="1.2.0")
+
+app.add_middleware(AdminAuthorizationMiddleware, token=ADMIN_TOKEN)
 
 app.add_middleware(
     CORSMiddleware,
@@ -90,6 +93,11 @@ def get_figures(book: str | None = None) -> dict[str, Any]:
 @app.get("/api/library")
 def get_library() -> dict[str, Any]:
     return rag_service.get_library_info()
+
+
+@app.get("/api/admin/session")
+def check_admin_session() -> dict[str, bool]:
+    return {"admin": True}
 
 
 @app.post("/api/library/upload")

@@ -1,0 +1,1 @@
+# WeCompanion backend package

@@ -11,6 +11,11 @@ const uploadNotice = ref('')
 const uploading = ref(false)
 const loading = ref(true)
 const backendOnline = ref(false)
+const adminInput = ref('')
+const adminToken = ref('')
+const adminNotice = ref('')
+const verifyingAdmin = ref(false)
+const secureAdminConnection = window.isSecureContext
 
 const pipelineSteps = [
   { n: 1, title: '上传文档', desc: '接收 .txt / .md 原文文件', state: 'done' },
@@ -57,15 +62,45 @@ async function fetchLibrary() {
 
 onMounted(fetchLibrary)
 
+async function verifyAdmin() {
+  if (!secureAdminConnection || verifyingAdmin.value) return
+  const token = adminInput.value.trim()
+  if (!token) return
+  verifyingAdmin.value = true
+  adminNotice.value = ''
+  try {
+    const resp = await fetch('/api/admin/session', {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store'
+    })
+    const data = await resp.json().catch(() => ({}))
+    if (!resp.ok || data.admin !== true) throw new Error(data.detail || '管理员验证失败')
+    adminToken.value = token
+    adminInput.value = ''
+    adminNotice.value = '管理员已验证，可以上传文档。刷新或离开本页面后需要重新验证。'
+  } catch (err) {
+    adminToken.value = ''
+    adminNotice.value = err.message
+  } finally {
+    verifyingAdmin.value = false
+  }
+}
+
+function clearAdmin() {
+  adminToken.value = ''
+  adminInput.value = ''
+  adminNotice.value = ''
+}
+
 function triggerUpload() {
-  if (uploading.value) return
+  if (uploading.value || !adminToken.value || !secureAdminConnection) return
   fileInput.value?.click()
 }
 
 async function handleFileChange(e) {
   const file = e.target.files?.[0]
   e.target.value = ''
-  if (!file) return
+  if (!file || !adminToken.value || !secureAdminConnection) return
 
   uploading.value = true
   uploadNotice.value = `正在上传并索引「${file.name}」，请稍候…`
@@ -75,10 +110,12 @@ async function handleFileChange(e) {
     formData.append('file', file)
     const resp = await fetch('/api/library/upload', {
       method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken.value}` },
       body: formData
     })
     const data = await resp.json().catch(() => ({}))
     if (!resp.ok) {
+      if (resp.status === 401 || resp.status === 503) clearAdmin()
       throw new Error(data.detail || `上传失败 (${resp.status})`)
     }
     if (data.library) {
@@ -120,7 +157,7 @@ async function handleFileChange(e) {
       <section class="panel">
         <div class="panel-head">
           <h2>文档列表</h2>
-          <button class="btn-outline" :disabled="uploading" @click="triggerUpload">
+          <button class="btn-outline" :disabled="uploading || !adminToken" @click="triggerUpload">
             {{ uploading ? '索引中…' : '+ 上传文档 (.txt / .md)' }}
           </button>
           <input
@@ -130,6 +167,22 @@ async function handleFileChange(e) {
             class="sr-only"
             @change="handleFileChange"
           />
+        </div>
+        <div class="admin-upload">
+          <template v-if="adminToken">
+            <span>管理员上传权限已开启</span>
+            <button class="btn-outline" :disabled="uploading" @click="clearAdmin">退出管理员</button>
+          </template>
+          <template v-else>
+            <span>文档上传仅限管理员，访客可以浏览和提问。</span>
+            <form v-if="secureAdminConnection" class="admin-upload-form" @submit.prevent="verifyAdmin">
+              <label class="sr-only" for="admin-upload-token">管理员密钥</label>
+              <input id="admin-upload-token" v-model="adminInput" type="password" autocomplete="off" placeholder="管理员密钥" :disabled="verifyingAdmin" />
+              <button class="btn-outline" type="submit" :disabled="verifyingAdmin || !adminInput.trim()">{{ verifyingAdmin ? '验证中…' : '验证管理员' }}</button>
+            </form>
+            <small v-else>管理员上传需要通过 HTTPS 或本机安全连接访问。</small>
+          </template>
+          <p v-if="adminNotice" role="status">{{ adminNotice }}</p>
         </div>
         <div v-if="uploadNotice" class="upload-notice">{{ uploadNotice }}</div>
         <div v-if="loading" class="empty-tip">正在从后端加载知识库数据…</div>
