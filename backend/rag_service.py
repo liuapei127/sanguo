@@ -51,8 +51,9 @@ for _term in [
     "景阳冈", "武松打虎", "风雪山神庙", "智取生辰纲", "三打祝家庄", "梁山泊", "水泊梁山",
     "潘金莲", "西门庆", "水浒传",
     "孙悟空", "唐僧", "猪八戒", "沙僧", "白龙马", "牛魔王", "铁扇公主", "红孩儿",
-    "大闹天宫", "三打白骨精", "火焰山", "女儿国", "盘丝洞", "通天河", "五行山",
+    "大闹天宫", "三打白骨精", "白骨精", "白骨夫人", "火焰山", "女儿国", "盘丝洞", "通天河", "五行山",
     "花果山", "水帘洞", "紧箍咒", "金箍棒", "筋斗云", "西游记",
+    "掉包", "未入流",
 ]:
     jieba.add_word(_term)
 
@@ -115,6 +116,79 @@ def _chunk_index(item: dict[str, Any]) -> int:
         return int(item.get("chunk_index") or 0)
     except (TypeError, ValueError):
         return 0
+
+
+# 这一版正文里的叫法。问句用了通行名时，按正文再检一次。
+_QUERY_ALIASES = (
+    ("白骨精", "白骨夫人"),
+)
+# 词项检索前几名里，全书只出现一次的词才占一个名额。再往下的偶发词（如问句里的「手里」）不抢位置。
+_RARE_BM25_RANK = 4
+
+
+def _alias_queries(question: str) -> list[str]:
+    text = question or ""
+    queries: list[str] = []
+    for src, dst in _QUERY_ALIASES:
+        if src in text and dst not in text:
+            replaced = text.replace(src, dst)
+            if replaced not in queries:
+                queries.append(replaced)
+    return queries
+
+
+def _chunk_blob(item: dict[str, Any]) -> str:
+    return f"{item.get('chapter_title', '')}{item.get('content', '')}"
+
+
+def _rare_focus_chunk(
+    question: str,
+    chunks: list[dict[str, Any]],
+    doc_name: str | None,
+    bm25_hits: list[dict[str, Any]],
+    alias_hits: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """留下稀有词命中的那一片。它不必和向量检索的主回是同一回。"""
+    text = question or ""
+    for src, dst in _QUERY_ALIASES:
+        if src not in text:
+            continue
+        for item in alias_hits:
+            if dst in _chunk_blob(item):
+                return item
+        return None
+
+    terms: list[str] = []
+    for token in tokenize_zh(text):
+        if len(token) < 2 or token in STOPWORDS or token.startswith("几"):
+            continue
+        if any(ch in token for ch in "的了是在与和或"):
+            continue
+        terms.append(token)
+    if not terms:
+        return None
+
+    book = chunks
+    if doc_name:
+        book = [chunk for chunk in chunks if chunk.get("doc_name") == doc_name]
+    unique_terms: list[str] = []
+    for term in dict.fromkeys(terms):
+        found = 0
+        for chunk in book:
+            if term in _chunk_blob(chunk):
+                found += 1
+                if found > 1:
+                    break
+        if found == 1:
+            unique_terms.append(term)
+    if not unique_terms:
+        return None
+
+    for item in bm25_hits[:_RARE_BM25_RANK]:
+        blob = _chunk_blob(item)
+        if any(term in blob for term in unique_terms):
+            return item
+    return None
 
 
 def _seed_hit(hits: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -409,6 +483,19 @@ class RagService:
                 elif not query_vec:
                     merged[cid] = {**item, "rrf": (0.85 / (rrf_k + rank)) + boost, "cosine": 0.0}
 
+        alias_hits: list[dict[str, Any]] = []
+        for alias_query in _alias_queries(question):
+            found = self._search_bm25(alias_query, top_k=8, figure=None, doc_name=target_doc_name)
+            if not alias_hits:
+                alias_hits = found
+            for rank, item in enumerate(found, start=1):
+                cid = item["id"]
+                increment = 1.0 / (rrf_k + rank)
+                if cid in merged:
+                    merged[cid]["rrf"] += increment
+                else:
+                    merged[cid] = {**item, "rrf": increment, "cosine": 0.0}
+
         for item in merged.values():
             item["_main_rrf"] = item["rrf"]
 
@@ -430,6 +517,17 @@ class RagService:
                         "cosine": float(item.get("cosine") or 0.0),
                     }
 
+        focus = _rare_focus_chunk(
+            question, self._chunks, target_doc_name, global_bm25, alias_hits
+        )
+        if focus is not None and focus["id"] not in merged:
+            merged[focus["id"]] = {
+                **focus,
+                "rrf": 0.001,
+                "cosine": 0.0,
+                "_main_rrf": 0.0,
+            }
+
         ranked_all = sorted(merged.values(), key=lambda x: x["rrf"], reverse=True)
         for index, item in enumerate(ranked_all):
             item["_rrf_rank"] = index
@@ -442,6 +540,10 @@ class RagService:
         ]
         if ranked_all:
             kept_seeds.insert(0, str(ranked_all[0]["id"]))
+        if focus is not None:
+            focus_id = str(focus["id"])
+            if focus_id in by_id and focus_id not in kept_seeds:
+                kept_seeds.append(focus_id)
         ranked = select_spread(ranked_all, top_k, kept_seeds)
 
         sources: list[dict[str, Any]] = []
