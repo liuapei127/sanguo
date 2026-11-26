@@ -9,6 +9,7 @@ from rank_bm25 import BM25Okapi
 from backend.config import CHUNKS_CACHE_FILE
 from backend.rag_service import (
     RagService,
+    _rare_focus_chunk,
     select_spread,
     split_subquestions,
     tokenize_zh,
@@ -47,6 +48,28 @@ class SpreadSelectionTests(unittest.TestCase):
         ]
         chosen = select_spread(ranked, top_k=2)
         self.assertEqual([item["id"] for item in chosen], ["a", "b"])
+
+    def test_a_unique_term_can_sit_just_outside_the_top_ranks(self):
+        book = [
+            {"id": "a", "doc_name": "红楼梦.txt", "chapter_title": "第二十回", "content": "王熙凤说了一句话"},
+            {"id": "b", "doc_name": "红楼梦.txt", "chapter_title": "第二十二回", "content": "王熙凤又说了一句话"},
+            {"id": "diaobao", "doc_name": "红楼梦.txt", "chapter_title": "第九十六回", "content": "只有一个掉包的法子"},
+        ]
+        hits = []
+        for index in range(12):
+            hits.append({**book[index % 2], "id": f"h{index}", "bm25": 16 - index * 0.3})
+        hits.append({**book[2], "bm25": 11.8})
+        picked = _rare_focus_chunk("王熙凤的掉包计是怎么说的", book, "红楼梦.txt", hits, [])
+        self.assertIsNotNone(picked)
+        self.assertEqual(picked["id"], "diaobao")
+
+        stone = {"id": "stone", "doc_name": "西游记.txt", "chapter_title": "第三回", "content": "那块石头很大"}
+        other = {"id": "other", "doc_name": "西游记.txt", "chapter_title": "第一回", "content": "石头很大"}
+        later = [{**other, "id": f"o{index}", "bm25": 14 - index} for index in range(7)]
+        later.append({**stone, "bm25": 9.2})
+        self.assertIsNone(
+            _rare_focus_chunk("那块石头有多大", [stone, other], "西游记.txt", later, [])
+        )
 
 
 class ShuihuRetrievalTests(unittest.TestCase):

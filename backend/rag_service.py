@@ -122,8 +122,10 @@ def _chunk_index(item: dict[str, Any]) -> int:
 _QUERY_ALIASES = (
     ("白骨精", "白骨夫人"),
 )
-# 词项检索前几名里，全书只出现一次的词才占一个名额。再往下的偶发词（如问句里的「手里」）不抢位置。
-_RARE_BM25_RANK = 4
+# 词项检索前十五名里，全书只出现一次、并且分数接近第一名的词才占一个名额。
+# 全库索引里「掉包」大约排在第十三，只看前四名会把它漏掉。
+_RARE_BM25_RANK = 15
+_RARE_SCORE_RATIO = 0.7
 
 
 def _alias_queries(question: str) -> list[str]:
@@ -160,7 +162,7 @@ def _rare_focus_chunk(
 
     terms: list[str] = []
     for token in tokenize_zh(text):
-        if len(token) < 2 or token in STOPWORDS or token.startswith("几"):
+        if len(token) < 2 or token in STOPWORDS or token.startswith(("几", "这", "那")):
             continue
         if any(ch in token for ch in "的了是在与和或"):
             continue
@@ -184,9 +186,15 @@ def _rare_focus_chunk(
     if not unique_terms:
         return None
 
-    for item in bm25_hits[:_RARE_BM25_RANK]:
-        blob = _chunk_blob(item)
-        if any(term in blob for term in unique_terms):
+    window = bm25_hits[:_RARE_BM25_RANK]
+    if not window:
+        return None
+    best_score = max(float(item.get("bm25") or 0.0) for item in window)
+    for item in window:
+        score = float(item.get("bm25") or 0.0)
+        if best_score > 0 and score < best_score * _RARE_SCORE_RATIO:
+            break
+        if any(term in _chunk_blob(item) for term in unique_terms):
             return item
     return None
 
